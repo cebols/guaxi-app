@@ -14,8 +14,8 @@ const soDigitos = (s: string) => String(s || '').replace(/\D/g, '')
 
 interface Cfg { phoneNumberId: string; accessToken: string }
 
-async function enviarModelo(to: string, nome: string, pedido: string, link: string, cfg: Cfg): Promise<boolean> {
-  const modelo = Deno.env.get('WHATSAPP_TEMPLATE_RASTREIO')
+async function enviarModelo(to: string, nome: string, pedido: string, link: string, cfg: Cfg, qual = 'WHATSAPP_TEMPLATE_RASTREIO'): Promise<boolean> {
+  const modelo = Deno.env.get(qual)
   if (!modelo) return false
   const r = await fetch(`https://graph.facebook.com/v19.0/${cfg.phoneNumberId}/messages`, {
     method: 'POST',
@@ -24,7 +24,7 @@ async function enviarModelo(to: string, nome: string, pedido: string, link: stri
       messaging_product: 'whatsapp', to, type: 'template',
       template: {
         name: modelo, language: { code: Deno.env.get('WHATSAPP_TEMPLATE_IDIOMA') || 'pt_BR' },
-        components: [{ type: 'body', parameters: [nome || 'oi', pedido, link].map(text => ({ type: 'text', text })) }],
+        components: [{ type: 'body', parameters: [nome || 'cliente', pedido, link].map(text => ({ type: 'text', text })) }],
       },
     }),
   })
@@ -79,4 +79,62 @@ export async function avisarRastreio(sb: SupabaseClient, envioId: number, cfg: C
     if (error) console.error('avisar_dono', error.message)
   }
   return { enviados, pendentes }
+}
+
+// ── Aviso do dia (cron de manhã) ─────────────────────────────────────────────
+// Pedido marcado pra hoje (entrega ou retirada) recebe "é hoje" pelo WhatsApp da Guaxí:
+// conversa aberta → mensagem normal; fechada → modelo WHATSAPP_TEMPLATE_HOJE (se existir);
+// sem como mandar → avisa a dona. Liga/desliga: Configurações › Entrega (avisoDoDia).
+// teste=true só devolve o que mandaria, sem mandar nada.
+const PER: Record<string, string> = { manha: 'de manhã (9–12h)', tarde: 'à tarde (12–18h)', noite: 'à noite (18–22h)' }
+export async function avisarDoDia(sb: SupabaseClient, cfg: Cfg, teste = false) {
+  const hoje = new Date(Date.now() - 3 * 3600e3).toISOString().slice(0, 10)   // dia em Brasília
+  const { data: conf } = await sb.from('user_config').select('config').eq('user_id', OWNER_USER_ID).maybeSingle()
+  const config = (conf?.config || {}) as { avisoDoDia?: boolean; delivery?: { lojaEndereco?: string } }
+  if (config.avisoDoDia === false && !teste) return { desligado: true }
+  const endereco = String(config.delivery?.lojaEndereco || '').trim()
+  const [{ data: peds }, { data: ats }] = await Promise.all([
+    sb.from('encomendas').select('id, cliente, contato, status, pgto, tipo_entrega, periodo, aguarda_pix_ate, aviso_dia_em')
+      .eq('user_id', OWNER_USER_ID).eq('data_entrega', hoje).in('status', ['Pendente', 'Pronto']).is('aviso_dia_em', null),
+    sb.from('atendimentos').select('telefone, ultima_msg_cliente_em'),
+  ])
+  const agora = new Date().toISOString()
+  const plano: { pedido: string; cliente: string; como: string; texto: string }[] = []
+  const pendentes: string[] = []
+  for (const p of (peds || []) as Record<string, unknown>[]) {
+    if (p.aguarda_pix_ate && p.pgto !== 'Pago') continue     // ainda esperando o Pix: não é pedido confirmado
+    const nome = String(p.cliente || '').trim().split(/\s+/)[0]
+    const fim = soDigitos(String(p.contato || '')).slice(-8)
+    const at = fim.length === 8 ? ((ats || []) as Record<string, unknown>[]).find(a => String(a.telefone).endsWith(fim)) : null
+    const destino = at ? String(at.telefone) : (soDigitos(String(p.contato || '')).length >= 10 ? (s => s.startsWith('55') ? s : `55${s}`)(soDigitos(String(p.contato))) : '')
+    const entrega = p.tipo_entrega === 'Entrega'
+    const quando = entrega
+      ? `a entrega sai ${PER[String(p.periodo || '')] || 'hoje (o horário eu confirmo por aqui)'} e eu te mando o link do motorista por aqui`
+      : `tá separado pra você retirar${endereco ? ` na ${endereco}` : ' aqui na Guaxí'}`
+    const texto = `Oi${nome ? `, ${nome}` : ''}! Seu pedido ${p.id} da Guaxí é hoje 💛 ${quando[0].toUpperCase()}${quando.slice(1)}. Qualquer coisa, é só responder aqui.`
+    const aberta = !!at?.ultima_msg_cliente_em && Date.now() - new Date(String(at.ultima_msg_cliente_em)).getTime() < JANELA_MS
+    const como = !destino ? 'sem WhatsApp' : aberta ? 'conversa aberta' : Deno.env.get('WHATSAPP_TEMPLATE_HOJE') ? 'modelo da Meta' : 'sem como mandar'
+    plano.push({ pedido: String(p.id), cliente: nome, como, texto })
+    if (teste) continue
+    let ok = false
+    try {
+      if (destino && aberta) { await sendMetaMessage(destino, texto, cfg); ok = true }
+      else if (destino) ok = await enviarModelo(destino, nome, String(p.id), quando, cfg, 'WHATSAPP_TEMPLATE_HOJE')
+    } catch (e) { console.error('aviso do dia', p.id, e) }
+    if (!ok) { pendentes.push(nome || String(p.id)); continue }
+    await sb.from('encomendas').update({ aviso_dia_em: agora }).eq('id', p.id)
+    if (at) {
+      await sb.from('agent_conversas').insert({ telefone: destino, role: 'assistant', conteudo: texto, user_id: OWNER_USER_ID })
+      await sb.from('atendimentos').update({ ultima_msg_em: agora }).eq('telefone', destino)
+    }
+  }
+  if (!teste && pendentes.length) {
+    const { error } = await sb.rpc('avisar_dono', {
+      p_user_id: OWNER_USER_ID, p_titulo: '📅 Pedidos de hoje',
+      p_corpo: `Avisa ${pendentes.join(', ')} que o pedido é hoje — a conversa no WhatsApp da Guaxí tá fechada.`,
+      p_url: '/pedidos', p_tag: `hoje-${hoje}`,
+    })
+    if (error) console.error('avisar_dono', error.message)
+  }
+  return { hoje, plano, pendentes }
 }

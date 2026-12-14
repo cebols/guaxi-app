@@ -287,6 +287,7 @@ const AUTOMATICAS = [
   /saiu pra entrega 🛵/,
   /O Pix do pedido \*PED-\d+\* venceu/,
   /Vi que você deixou .+ no carrinho do cardápio/,
+  /Seu pedido PED-\d+ da Guaxí é hoje 💛/,
 ]
 function paraModelo(role: string, conteudo: string): string {
   if (role === 'humano') return `[Guaxí (pessoa)]: ${conteudo}`

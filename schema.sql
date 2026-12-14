@@ -608,6 +608,7 @@ ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS desconto      numeric NOT NULL D
 ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS desconto_tipo text;   -- cupom | indicacao | credito
 ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS forma_pgto text;
 ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS entregue_em timestamptz;
+ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS aviso_dia_em timestamptz;    -- mandou "seu pedido é hoje" (cron da manhã)
 ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS pago_com text;         -- pix | dinheiro | debito | credito (taxa do cartão nas contas)   -- quando virou Entregue (Início: "saiu hoje")
 ALTER TABLE visitas ADD COLUMN IF NOT EXISTS telefone text;          -- WhatsApp inteiro (só dígitos), pra chamar do painel
 ALTER TABLE links_cliente ADD COLUMN IF NOT EXISTS telefone text;      -- pix | cartao (só retirada: paga na hora, na maquininha)
@@ -1561,10 +1562,28 @@ END $$;
 CREATE OR REPLACE TRIGGER encomenda_entregue_em BEFORE UPDATE OF status ON encomendas
   FOR EACH ROW EXECUTE FUNCTION marcar_entregue_em();
 
+-- De manhã (8h em Brasília): "seu pedido é hoje" pelo WhatsApp da Guaxí (agente decide como mandar)
+CREATE OR REPLACE FUNCTION avisar_pedidos_do_dia() RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE segredo text;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM encomendas WHERE data_entrega = (now() AT TIME ZONE 'America/Sao_Paulo')::date
+                   AND status IN ('Pendente', 'Pronto') AND aviso_dia_em IS NULL) THEN RETURN; END IF;
+  SELECT decrypted_secret INTO segredo FROM vault.decrypted_secrets WHERE name = 'guaxi_cron_secret' LIMIT 1;
+  IF segredo IS NULL THEN RETURN; END IF;
+  PERFORM net.http_post(
+    url     := 'https://xhnzbmguobhfvcmwhhwi.supabase.co/functions/v1/whatsapp-webhook?acao=hoje',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-guaxi-segredo', segredo),
+    body    := '{}'::jsonb
+  );
+END $$;
+REVOKE ALL ON FUNCTION avisar_pedidos_do_dia() FROM public, anon, authenticated;
+
 -- Agenda (rodar de novo só atualiza o mesmo agendamento)
 SELECT cron.schedule('guaxi-lembrete-fim-do-dia', '*/10 * * * *', 'SELECT enviar_lembretes_push()');
 SELECT cron.schedule('guaxi-pix-vencidos', '*/5 * * * *', 'SELECT cancelar_pix_vencidos()');
 SELECT cron.schedule('guaxi-carrinhos', '*/10 * * * *', 'SELECT lembrar_carrinhos()');
+SELECT cron.schedule('guaxi-pedidos-do-dia', '0 11 * * *', 'SELECT avisar_pedidos_do_dia()');   -- 8h em Brasília
 
 
 -- =============================================================================

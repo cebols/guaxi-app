@@ -13,7 +13,7 @@ async function comCodigo(sb: SupabaseClient, telefone: string, nome: string | un
   if (!cod) return textos
   return textos.map(t => t.replace(re, (url: string) => url.includes('c=') ? url : `${url}${url.includes('?') ? '&' : '?'}c=${cod}`))
 }
-import { avisarRastreio } from './rastreio.ts'
+import { avisarRastreio, avisarDoDia } from './rastreio.ts'
 
 // A Meta assina cada chamada (X-Hub-Signature-256 = HMAC-SHA256 do corpo com o App
 // Secret). Sem conferir, qualquer um que descubra esta URL manda mensagens falsas
@@ -51,6 +51,16 @@ Deno.serve(async (req: Request) => {
 
   if (req.method !== 'POST') {
     return new Response('Method not allowed', { status: 405 })
+  }
+
+  // Cron da manhã: "seu pedido é hoje" (teste=1 só mostra o que mandaria)
+  if (new URL(req.url).searchParams.get('acao') === 'hoje') {
+    const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+    const { data: ok } = await sb.rpc('conferir_segredo_guaxi', { p_segredo: req.headers.get('x-guaxi-segredo') || '' })
+    if (ok !== true) return new Response('Forbidden', { status: 403 })
+    const r = await avisarDoDia(sb, { phoneNumberId: Deno.env.get('META_PHONE_NUMBER_ID')!, accessToken: Deno.env.get('META_ACCESS_TOKEN')! },
+      new URL(req.url).searchParams.get('teste') === '1')
+    return new Response(JSON.stringify(r), { status: 200, headers: { 'Content-Type': 'application/json' } })
   }
 
   // Chamada do próprio banco (gatilho em envios): motorista saiu → manda o rastreio.

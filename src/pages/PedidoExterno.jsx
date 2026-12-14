@@ -1446,7 +1446,8 @@ export default function PedidoExterno() {
               Confirmar no WhatsApp
             </a>
             <div style={{ fontSize: 13, color: C.tinta2, marginTop: 10, lineHeight: 1.45 }}>
-              A <b style={{ color: C.azul }}>GuaxiMina</b> te manda o recibo por lá e tira qualquer dúvida&nbsp;🦝{!cartaoFeito && pixRecibo.estado === 'erro' && codigoPix ? <><br />Pagou? Manda o comprovante por lá também.</> : null}
+              A <b style={{ color: C.azul }}>GuaxiMina</b> te manda o recibo por lá e tira qualquer dúvida&nbsp;🦝
+              {ehEntrega ? <><br /><b style={{ color: C.tinta }}>É por lá que você recebe o link pra acompanhar o motorista no dia da entrega 🛵</b></> : null}{!cartaoFeito && pixRecibo.estado === 'erro' && codigoPix ? <><br />Pagou? Manda o comprovante por lá também.</> : null}
             </div>
             <button onClick={() => { setStep('catalog'); setCarrinho({}); window.scrollTo(0, 0) }} style={{
               marginTop: 18, background: 'none', border: 'none', color: C.azul, fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: FONTE, padding: 8,

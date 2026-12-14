@@ -446,6 +446,29 @@ async function geocodeCep(cep) {
   return null
 }
 
+// "Seu pedido é hoje": aviso automático de manhã pelo WhatsApp da Guaxí (salva na hora)
+function AvisoDoDiaLiga({ show }) {
+  const [on, setOn] = useState(() => getConfig().avisoDoDia !== false)
+  const [salvando, setSalvando] = useState(false)
+  useEffect(() => { loadUserConfig().then(c => { if (c) setOn(c.avisoDoDia !== false) }).catch(() => {}) }, [])
+  async function trocar() {
+    setSalvando(true)
+    try { await salvarConfigParcial({ avisoDoDia: !on }); setOn(!on); show(!on ? 'Aviso do dia ligado' : 'Aviso do dia desligado') }
+    catch (e) { show('Erro ao salvar: ' + e.message) }
+    finally { setSalvando(false) }
+  }
+  return (
+    <section className="cf-card" aria-label="Avisos pro cliente">
+      <div className="cf-topo">
+        <h2>Avisos pro cliente no WhatsApp</h2>
+        <button type="button" role="switch" aria-checked={on} aria-label="Aviso do dia" disabled={salvando} className={`pd-switch${on ? ' on' : ''}`} onClick={trocar}><span /></button>
+      </div>
+      <div style={{ fontSize: 15, fontWeight: 800 }}>"Seu pedido é hoje" às 8h {on ? '· ligado' : '· desligado'}</div>
+      <div className="cf-hint">De manhã, quem tem pedido pra hoje recebe pelo WhatsApp da Guaxí: entrega com o período e "te mando o link do motorista por aqui"; retirada com o endereço. Quando o motorista da Lalamove sai, o link de rastreio vai sozinho. Conversa fechada (mais de 24 h): vai pelo modelo aprovado da Meta; sem modelo, você recebe um aviso pra mandar.</div>
+    </section>
+  )
+}
+
 // Liga/desliga cupons e Indica e ganha no cardápio (salva na hora)
 function CuponsLiga({ show }) {
   const [on, setOn] = useState(() => getConfig().cuponsAtivos !== false)
@@ -539,6 +562,7 @@ function AbaEntrega({ show }) {
         </section>
 
         <CuponsLiga show={show} />
+        <AvisoDoDiaLiga show={show} />
 
         <section className="cf-card" aria-label="Pix">
           <h2>Pix</h2>
