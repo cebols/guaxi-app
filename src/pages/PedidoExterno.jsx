@@ -1634,6 +1634,19 @@ export default function PedidoExterno() {
               <div style={{ marginTop: 10, padding: '9px 12px', borderRadius: 12, background: 'rgba(255,255,255,.12)', fontSize: 13.5, lineHeight: 1.45 }}>
                 ❄️ {festa.aviso}{carrinhoItens.some(it => !it.produto.festa) ? ' Os outros doces do pedido vão junto, no mesmo dia.' : ''}
               </div>
+              {(() => {
+                const montadas = carrinhoItens.filter(it => it.produto.festa).map(it => `${it.qtd > 1 ? `${it.qtd}× ` : ''}${it.produto.festa.cm} cm (${Object.values(it.produto.festa.escolhas || {}).filter(Boolean).join(' + ')})`).join(', ')
+                const msg = `Oi, GuaxiMina! Tô montando ${tartes.length > 1 || tartes[0]?.qtd > 1 ? 'tartes' : 'uma tarte'} de Festas pro dia ${dataCurta(festa.data)}: ${montadas}. Queria tirar uma dúvida:`
+                return (
+                  <a href={`https://wa.me/${WHATS_GUAXI}?text=${encodeURIComponent(msg)}`} target="_blank" rel="noreferrer" style={{
+                    marginTop: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44, borderRadius: 12, padding: '8px 12px',
+                    background: '#25D366', color: '#073B1E', fontWeight: 800, fontSize: 14, textDecoration: 'none', fontFamily: FONTE, lineHeight: 1.3,
+                  }}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ flexShrink: 0 }}><path d="M4 20l1.3-3.9A8 8 0 1 1 8 19z" stroke="#073B1E" strokeWidth="2" strokeLinejoin="round" /><path d="M9 9.5c.3 1.7 1.8 3.6 3.6 4.4l1.1-1.1 1.8.8-.4 1.6c-3.2.2-6.6-3-6.6-6.3l1.6-.4.8 1.8z" fill="#073B1E" /></svg>
+                    Em dúvida de como vai ser ou do que pedir? Fale com a Guaxí
+                  </a>
+                )
+              })()}
             </section>
           )}
 
@@ -2103,10 +2116,18 @@ export default function PedidoExterno() {
       )}
 
       {/* Seções */}
-      {secoes.length > 1 && (
+      {(secoes.length > 1 || (festaVisivel && !festaFechada)) && (
         <div style={{ position: 'sticky', top: 0, zIndex: 10, background: C.creme, borderBottom: `1px solid ${C.linha}` }}>
           <nav ref={barraRef} onScroll={atualizarSetas} aria-label="Categorias" style={{ position: 'relative', overflowX: 'auto', display: 'flex', gap: 6, padding: '9px 14px', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
-            {secoes.map(sec => {
+            {/* Tartes de Festas: sempre à mão enquanto rola, sem barra a mais */}
+            {festaVisivel && !festaFechada && (
+              <button onClick={() => setMontando(true)} style={{
+                flexShrink: 0, minHeight: 36, padding: '0 14px', borderRadius: 99, fontSize: 13.5, fontWeight: 800, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: FONTE,
+                border: `1px solid ${C.azulEsc}`, background: C.azulEsc, color: '#FFFFFF',
+              }}>🎄 Tartes de Festas</button>
+            )}
+            {festaVisivel && !festaFechada && secoes.length > 1 && <span aria-hidden="true" style={{ flexShrink: 0, width: 1, margin: '6px 2px', background: C.linha }} />}
+            {secoes.length > 1 && secoes.map(sec => {
               const on = secaoAtiva === sec
               return (
                 <button key={sec} data-secao={sec} aria-current={on ? 'true' : undefined} onClick={() => scrollToSecao(sec)} style={{
