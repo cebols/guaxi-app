@@ -1402,3 +1402,6 @@ a { touch-action: manipulation; }
 .cf-festas-tab .cf-campo-num { width: 100%; box-sizing: border-box; }
 .cf-festas-tab .cf-campo-num input { width: 100%; min-width: 0; }
 .cf-festas-tab .pd-input { width: 100%; box-sizing: border-box; }
+/* Cardápio: setas da galeria só com mouse */
+.gx-seta { display: none; opacity: .85; transition: opacity .15s; }
+@media (hover: hover) and (pointer: fine) { .gx-seta { display: grid; } .gx-seta:hover { opacity: 1; } }

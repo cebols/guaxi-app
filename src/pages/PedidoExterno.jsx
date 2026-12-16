@@ -525,6 +525,17 @@ function Midias({ midias, nome, aspect = '4 / 5', altura, radius = 0, onIndex, e
       {lista.some(m => m?.tipo === 'video') && (
         <span style={{ position: 'absolute', top: 8, left: 8, fontSize: 10.5, fontWeight: 800, padding: '3px 8px', borderRadius: 99, background: 'rgba(255,255,255,.92)', color: C.azulEsc }}>▶ vídeo</span>
       )}
+      {/* setinhas discretas (só com mouse; no celular é arrastar) */}
+      {lista.length > 1 && [[-1, '‹', 'Foto anterior', idx > 0], [1, '›', 'Próxima foto', idx < lista.length - 1]].map(([dir, sim, rot, mostra]) => mostra && (
+        <button key={dir} type="button" className="gx-seta" aria-label={rot}
+          onClick={e => { e.stopPropagation(); const el = ref.current; if (el) el.scrollBy({ left: dir * el.clientWidth, behavior: 'smooth' }) }}
+          style={{
+            position: 'absolute', top: '50%', [dir < 0 ? 'left' : 'right']: 6, transform: 'translateY(-50%)',
+            width: encaixar ? 34 : 28, height: encaixar ? 34 : 28, borderRadius: '50%', border: 'none', cursor: 'pointer', placeItems: 'center',
+            background: 'rgba(255,255,255,.82)', color: C.azulEsc, fontSize: encaixar ? 22 : 19, fontWeight: 700, lineHeight: 1, paddingBottom: 2,
+            boxShadow: '0 2px 8px rgba(14,60,104,.18)',
+          }}>{sim}</button>
+      ))}
       {lista.length > 1 && (
         <div style={{ position: 'absolute', bottom: 7, left: 0, right: 0, display: 'flex', gap: 4, justifyContent: 'center', pointerEvents: 'none' }}>
           {lista.map((_, i) => <i key={i} style={{ width: i === idx ? 12 : 5, height: 5, borderRadius: 3, background: i === idx ? '#fff' : 'rgba(255,255,255,.6)', transition: 'width .2s' }} />)}
