@@ -1091,6 +1091,17 @@ DECLARE
   v_raio     numeric;
   v_loja     jsonb;
   v_forma    text := CASE WHEN p_tipo_entrega <> 'Entrega' AND p_forma_pgto = 'cartao' THEN 'cartao' ELSE 'pix' END;
+  -- Tartes de Festas (montadas: tamanho + escolhas; preço pela tabela de Configurações › Festas)
+  v_festa    jsonb := (SELECT config->'festas' FROM user_config WHERE user_id = p_user_id);
+  v_cm       text;
+  v_tam      jsonb;
+  v_g        jsonb;
+  v_op       jsonb;
+  v_esc      text;
+  v_preco    numeric;
+  v_subs     jsonb;
+  v_tartes   numeric := 0;
+  v_ja       numeric;
 BEGIN
   IF coalesce(trim(p_cliente), '') = '' OR coalesce(trim(p_contato), '') = '' THEN
     RAISE EXCEPTION 'Informe nome e WhatsApp';
@@ -1116,6 +1127,39 @@ BEGIN
     IF v_qtd IS NULL OR v_qtd <= 0 OR v_qtd > 100 OR v_qtd <> trunc(v_qtd) THEN
       RAISE EXCEPTION 'Quantidade inválida';
     END IF;
+    -- Tarte montada: confere tamanho e cada escolha na tabela e calcula o preço aqui
+    IF v_item ? 'festa' THEN
+      IF v_festa IS NULL OR jsonb_typeof(v_festa->'tamanhos') <> 'array' THEN RAISE EXCEPTION 'As tartes de Festas não estão disponíveis'; END IF;
+      IF nullif(v_festa->>'fecha_em', '') IS NOT NULL AND (now() AT TIME ZONE 'America/Sao_Paulo')::date > (v_festa->>'fecha_em')::date THEN
+        RAISE EXCEPTION 'As encomendas de tartes de Festas já fecharam';
+      END IF;
+      v_cm := v_item->'festa'->>'tamanho';
+      SELECT t INTO v_tam FROM jsonb_array_elements(v_festa->'tamanhos') t WHERE t->>'cm' = v_cm;
+      IF v_tam IS NULL THEN RAISE EXCEPTION 'Tamanho de tarte indisponível. Recarregue a página.'; END IF;
+      v_preco := (v_tam->>'preco')::numeric;
+      v_subs := '[]'::jsonb;
+      FOR v_g IN SELECT * FROM jsonb_array_elements(coalesce(v_festa->'grupos', '[]'::jsonb)) LOOP
+        v_esc := nullif(btrim(coalesce(v_item->'festa'->'escolhas'->>(v_g->>'key'), '')), '');
+        IF v_esc IS NULL THEN
+          IF coalesce((v_g->>'obrigatorio')::boolean, false) THEN RAISE EXCEPTION 'Falta escolher: % da tarte', lower(v_g->>'nome'); END IF;
+          CONTINUE;
+        END IF;
+        v_op := NULL;
+        SELECT o INTO v_op FROM jsonb_array_elements(coalesce(v_g->'opcoes', '[]'::jsonb)) o
+         WHERE o->>'nome' = v_esc AND coalesce((o->>'ativo')::boolean, true);
+        IF v_op IS NULL THEN RAISE EXCEPTION 'Uma opção da tarte não está mais disponível. Recarregue a página.'; END IF;
+        v_preco := v_preco + coalesce(nullif(v_op->'precos'->>v_cm, '')::numeric, 0);
+        v_subs := v_subs || jsonb_build_array(jsonb_build_object('produto_id', NULL, 'produto_nome', '↳ ' || (v_g->>'nome') || ': ' || v_esc,
+                                                                 'quantidade', v_qtd, 'preco_unit', 0));
+      END LOOP;
+      v_itens := v_itens || jsonb_build_array(jsonb_build_object('produto_id', NULL,
+                   'produto_nome', coalesce(nullif(v_festa->>'nome', ''), 'Tarte de Festas') || ' ' || v_cm || ' cm',
+                   'quantidade', v_qtd, 'preco_unit', v_preco)) || v_subs;
+      v_total  := v_total + v_preco * v_qtd;
+      v_tartes := v_tartes + v_qtd;
+      v_frag   := 'fragil';
+      CONTINUE;
+    END IF;
     SELECT p.id, p.nome, p.preco_direta, p.fragilidade INTO v_prod
       FROM produtos p
      WHERE p.id = nullif(v_item->>'produto_id', '')::bigint AND p.user_id = p_user_id
@@ -1127,6 +1171,21 @@ BEGIN
     v_total := v_total + v_prod.preco_direta * v_qtd;
   END LOOP;
   IF jsonb_array_length(v_itens) = 0 THEN RAISE EXCEPTION 'Pedido vazio'; END IF;
+
+  -- Pedido com tarte de Festas: só na data da festa e até o limite do dia
+  IF v_tartes > 0 THEN
+    IF nullif(v_festa->>'data', '') IS NOT NULL AND p_data_entrega IS DISTINCT FROM (v_festa->>'data')::date THEN
+      RAISE EXCEPTION 'As tartes de Festas saem só no dia %', to_char((v_festa->>'data')::date, 'DD/MM');
+    END IF;
+    IF nullif(v_festa->>'limite', '') IS NOT NULL THEN
+      SELECT coalesce(sum(i.quantidade), 0) INTO v_ja FROM encomenda_itens i JOIN encomendas e ON e.id = i.encomenda_id
+       WHERE e.user_id = p_user_id AND e.status <> 'Cancelado' AND e.data_entrega = p_data_entrega
+         AND i.produto LIKE coalesce(nullif(v_festa->>'nome', ''), 'Tarte de Festas') || ' % cm';
+      IF v_ja + v_tartes > (v_festa->>'limite')::numeric THEN
+        RAISE EXCEPTION 'Só restam % tartes pro dia %', greatest(0, (v_festa->>'limite')::numeric - v_ja), to_char(p_data_entrega, 'DD/MM');
+      END IF;
+    END IF;
+  END IF;
 
   -- Desconto (só no cardápio, nunca no frete): cupom/código de amigo OU crédito, um de cada vez
   -- cupons desligados: ignora cupom/crédito (o pedido segue sem desconto)
@@ -1252,6 +1311,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
     )),
     'secoesOrdem', COALESCE(config->'secoesOrdem', '[]'::jsonb),
     'cupons', cupons_ativos(p_user_id),
+    'festas', config->'festas',
     'indica', indica_cfg(p_user_id) - 'validade_dias' - 'limite_mes'
   )
   FROM user_config WHERE user_id = p_user_id

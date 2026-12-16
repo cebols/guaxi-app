@@ -69,16 +69,25 @@ export default async function handler(req, res) {
     const raioKm = typeof delivery.raioKm === 'number' ? delivery.raioKm : 20
     const distKm = Math.round(distLinhaReta(lojaLat, lojaLng, lat, lng) * 10) / 10
     if (raioKm > 0 && distKm > raioKm) { res.status(200).json({ fora: true, distKm, raioKm }); return }
-    if (diasSemana.length === 0)   { res.status(200).json({ dias: [] }); return }
+    if (diasSemana.length === 0 && !(Array.isArray(req.body?.datas) && req.body.datas.length)) { res.status(200).json({ dias: [] }); return }
 
     // Só agendamento: a partir de amanhã, os próximos dias de entrega em ordem de data.
     // "Hoje" é o dia em Brasília (o servidor roda em UTC).
     const agoraBR = new Date(Date.now() - 3 * 3600e3)
     const hojeUTC = Date.UTC(agoraBR.getUTCFullYear(), agoraBR.getUTCMonth(), agoraBR.getUTCDate())
     const datas = []
-    for (let i = 1; i <= JANELA && datas.length < OPCOES; i++) {
-      const d = new Date(hojeUTC + i * 864e5)
-      if (diasSemana.includes(d.getUTCDay())) datas.push(d)
+    // Datas pedidas (ex.: tartes de Festas só no dia da festa): até 3, de amanhã a 30 dias, valem mesmo fora dos dias de entrega
+    const pedidas = Array.isArray(req.body?.datas) ? req.body.datas.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x))).slice(0, 3) : []
+    if (pedidas.length) {
+      for (const ds of pedidas) {
+        const d = new Date(ds + 'T00:00:00Z')
+        if (d.getTime() > hojeUTC && d.getTime() <= hojeUTC + 30 * 864e5) datas.push(d)
+      }
+    } else {
+      for (let i = 1; i <= JANELA && datas.length < OPCOES; i++) {
+        const d = new Date(hojeUTC + i * 864e5)
+        if (diasSemana.includes(d.getUTCDay())) datas.push(d)
+      }
     }
     if (datas.length === 0) { res.status(200).json({ dias: [] }); return }
 

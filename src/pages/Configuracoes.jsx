@@ -1,3 +1,4 @@
+import FestasConfig from '../components/FestasConfig'
 import { useState, useMemo, useRef, useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useData } from '../hooks/useData'
@@ -16,6 +17,7 @@ const ABAS = [
   { key: 'financeiro', nome: 'Financeiro' },
   { key: 'custos', nome: 'Custos' },
   { key: 'entrega', nome: 'Entrega' },
+  { key: 'festas', nome: 'Festas' },
   { key: 'conta', nome: 'Conta' },
 ]
 const MIN_UNIDADES_AUTO = 30   // abaixo disso a média de vendas não serve pra ratear o custo fixo
@@ -79,6 +81,7 @@ export default function Configuracoes() {
         {aba === 'financeiro' && <AbaFinanceiro fin={fin} cfg={cfg} setCfg={setCfg} irPara={irPara} navigate={navigate} show={show} />}
         {aba === 'custos' && <AbaCustos cfg={cfg} setCfg={setCfg} embalagens={embalagens || []} fin={fin} show={show} />}
         {aba === 'entrega' && <AbaEntrega show={show} />}
+        {aba === 'festas' && <FestasConfig show={show} />}
         {aba === 'conta' && <ContaLoja show={show} />}
       </div>
       {toast && <div className="toast">{toast}</div>}

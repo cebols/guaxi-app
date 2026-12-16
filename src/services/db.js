@@ -2575,12 +2575,15 @@ export async function getPublicDeliveryConfig(userId) {
 }
 
 export async function submitPedidoExterno(userId, form, carrinho, freteValor = 0, entrega = {}) {
-  const itens = carrinho.map(it => ({
-    produto_id:   it.produto.id,
-    produto_nome: it.produto.nome,
-    quantidade:   it.qtd,
-    preco_unit:   it.produto.precoDireta || 0,
-  }))
+  const itens = carrinho.map(it => it.produto.festa
+    // tarte montada: só tamanho + escolhas (o banco calcula o preço pela tabela)
+    ? { festa: { tamanho: it.produto.festa.cm, escolhas: it.produto.festa.escolhas }, quantidade: it.qtd }
+    : {
+      produto_id:   it.produto.id,
+      produto_nome: it.produto.nome,
+      quantidade:   it.qtd,
+      preco_unit:   it.produto.precoDireta || 0,
+    })
   const baseArgs = {
     p_user_id:     userId,
     p_cliente:     form.nome,
