@@ -801,26 +801,28 @@ function FaixaFestas({ festa, previa, fechada, onAbrir }) {
   const menor = Math.min(...(festa.tamanhos || []).map(t => Number(t.preco) || 0))
   return (
     <section aria-label={festa.titulo} style={{ margin: '14px 12px 0', maxWidth: 536, marginInline: 'auto', borderRadius: 18, overflow: 'hidden', background: C.azulEsc, color: '#FFFFFF', boxShadow: '0 10px 24px rgba(14,60,104,.22)' }}>
-      <button type="button" onClick={onAbrir} style={{ width: '100%', display: 'flex', alignItems: 'stretch', gap: 0, border: 'none', padding: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'left', fontFamily: FONTE }}>
-        <div style={{ flex: 1, minWidth: 0, padding: '16px 16px 14px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <button type="button" onClick={onAbrir} style={{ width: '100%', display: 'block', border: 'none', padding: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'center', fontFamily: FONTE }}>
+        {festa.imagem && <img src={festa.imagem} alt="" style={{ width: '100%', height: 150, objectFit: 'cover', display: 'block' }} />}
+        <div style={{ padding: '16px 16px 18px', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
           <span style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: '.08em', opacity: .8 }}>🎄 ENCOMENDAS DE FESTAS{previa ? ' · PRÉVIA (SÓ VOCÊ VÊ)' : ''}</span>
-          <b style={{ fontSize: 19, lineHeight: 1.2 }}>{festa.titulo}</b>
+          <b style={{ fontSize: 20, lineHeight: 1.2 }}>{festa.titulo}</b>
           <span style={{ fontSize: 13, opacity: .85 }}>
             {fechada ? 'Encomendas encerradas' : `${(festa.tamanhos || []).map(t => `${t.cm}`).join(', ')} cm · a partir de ${fmtR(menor)}`}
           </span>
           <span style={{ fontSize: 12.5, opacity: .75 }}>Sai {dataLonga(festa.data)}{festa.fecha_em && !fechada ? ` · encomendas até ${dataCurta(festa.fecha_em)}` : ''}</span>
-          {!fechada && <span style={{ marginTop: 8, alignSelf: 'flex-start', padding: '8px 14px', borderRadius: 99, background: '#FFFFFF', color: C.azulEsc, fontWeight: 800, fontSize: 14 }}>Montar minha tarte ›</span>}
+          {!fechada && <span style={{ marginTop: 10, padding: '10px 18px', borderRadius: 99, background: '#FFFFFF', color: C.azulEsc, fontWeight: 800, fontSize: 14.5 }}>Montar minha tarte ›</span>}
         </div>
-        {festa.imagem && <img src={festa.imagem} alt="" style={{ width: 128, objectFit: 'cover', flexShrink: 0 }} />}
       </button>
     </section>
   )
 }
 
-function MontarTarte({ festa, fechada, onClose, onAdicionar }) {
+function MontarTarte({ festa, fechada, noCarrinho = 0, onClose, onAdicionar }) {
   const [cm, setCm] = useState(null)
   const [escolhas, setEscolhas] = useState({})
   const [qtd, setQtd] = useState(1)
+  const [feito, setFeito] = useState('')   // "Tarte adicionada" depois de "montar outra"
+  const topo = useRef(null)
   const falta = cm ? faltaEscolher(festa, escolhas) : []
   const preco = cm ? precoTarte(festa, cm, escolhas) : 0
   const pronto = !!cm && !falta.length && !fechada
@@ -830,11 +832,12 @@ function MontarTarte({ festa, fechada, onClose, onAdicionar }) {
     border: `1.5px solid ${on ? C.azul : C.linha}`, background: on ? 'rgba(24,93,156,.07)' : '#FFFFFF', color: C.tinta, marginBottom: 8 })
   const bolinha = (on) => <span aria-hidden="true" style={{ width: 20, height: 20, borderRadius: '50%', flexShrink: 0, border: `2px solid ${on ? C.azul : '#B8C2CC'}`, display: 'grid', placeItems: 'center' }}>{on && <i style={{ width: 10, height: 10, borderRadius: '50%', background: C.azul }} />}</span>
   return (
-    <div role="dialog" aria-label={festa.titulo} style={{ position: 'fixed', inset: 0, zIndex: 60, background: C.creme, overflowY: 'auto', fontFamily: FONTE, color: C.tinta }}>
-      <div style={{ maxWidth: 640, margin: '0 auto', paddingBottom: 110 }}>
-        <div style={{ position: 'relative', background: C.rosa, minHeight: festa.imagem ? 220 : 150, display: 'grid', placeItems: 'center' }}>
-          {festa.imagem ? <img src={festa.imagem} alt="" style={{ width: '100%', height: 240, objectFit: 'cover', display: 'block' }} />
+    <div ref={topo} role="dialog" aria-label={festa.titulo} style={{ position: 'fixed', inset: 0, zIndex: 60, background: C.creme, overflowY: 'auto', fontFamily: FONTE, color: C.tinta }}>
+      <div style={{ maxWidth: 640, margin: '0 auto', paddingBottom: 170 }}>
+        <div style={{ position: 'relative', background: C.rosa, minHeight: (tam?.imagem || festa.imagem) ? 220 : 150, display: 'grid', placeItems: 'center' }}>
+          {(tam?.imagem || festa.imagem) ? <img src={tam?.imagem || festa.imagem} alt={tam ? `Tarte de ${tam.cm} cm` : ''} style={{ width: '100%', height: 260, objectFit: 'cover', display: 'block' }} />
             : <img src="/brand/guaxinim-v2.png" alt="" style={{ height: 96, opacity: .9 }} />}
+          {tam && <span style={{ position: 'absolute', right: 12, bottom: 12, padding: '5px 11px', borderRadius: 99, background: 'rgba(255,255,255,.92)', color: C.azulEsc, fontWeight: 800, fontSize: 13 }}>{tam.cm} cm{tam.serve ? ` · serve ${tam.serve}` : ''}</span>}
           <button type="button" onClick={onClose} aria-label="Fechar" style={{ position: 'absolute', top: 12, left: 12, width: 40, height: 40, borderRadius: '50%', border: 'none', background: 'rgba(255,255,255,.92)', color: C.tinta, fontSize: 22, cursor: 'pointer', boxShadow: '0 4px 12px rgba(0,0,0,.12)' }}>←</button>
         </div>
         <div style={{ padding: '18px 18px 0' }}>
@@ -852,9 +855,10 @@ function MontarTarte({ festa, fechada, onClose, onAdicionar }) {
               const on = String(cm) === String(t.cm)
               return (
                 <button key={t.cm} type="button" role="radio" aria-checked={on} onClick={() => setCm(String(t.cm))} style={{
-                  padding: '12px 8px', borderRadius: 14, cursor: 'pointer', fontFamily: FONTE, textAlign: 'center',
+                  padding: t.imagem ? '0 0 10px' : '12px 8px', borderRadius: 14, cursor: 'pointer', fontFamily: FONTE, textAlign: 'center', overflow: 'hidden',
                   border: `1.5px solid ${on ? C.azul : C.linha}`, background: on ? C.azul : '#FFFFFF', color: on ? '#FFFFFF' : C.tinta,
                 }}>
+                  {t.imagem && <img src={t.imagem} alt="" style={{ width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', display: 'block', marginBottom: 8 }} />}
                   <span style={{ display: 'block', fontSize: 22, fontWeight: 800 }}>{t.cm}<small style={{ fontSize: 13 }}> cm</small></span>
                   {t.serve && <span style={{ display: 'block', fontSize: 12, opacity: .85, marginTop: 2 }}>serve {t.serve}</span>}
                   <span style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginTop: 4 }}>a partir de {fmtR(t.preco)}</span>
@@ -876,8 +880,8 @@ function MontarTarte({ festa, fechada, onClose, onAdicionar }) {
                   const on = escolhas[g.key] === o.nome
                   const p = cm ? Number(o.precos?.[cm]) || 0 : Math.min(...(festa.tamanhos || []).map(t => Number(o.precos?.[t.cm]) || 0))
                   return (
-                    <button key={o.nome} type="button" role="radio" aria-checked={on} onClick={() => setEscolhas(e => ({ ...e, [g.key]: o.nome }))} style={linhaOp(on)}>
-                      {bolinha(on)}
+                    <button key={o.nome} type="button" role="radio" aria-checked={on} onClick={() => setEscolhas(e => ({ ...e, [g.key]: o.nome }))} style={{ ...linhaOp(on), ...(o.imagem ? { padding: '8px 14px 8px 8px' } : {}) }}>
+                      {o.imagem ? <img src={o.imagem} alt="" style={{ width: 58, height: 58, borderRadius: 10, objectFit: 'cover', flexShrink: 0, outline: on ? `2px solid ${C.azul}` : 'none' }} /> : bolinha(on)}
                       <span style={{ flex: 1, minWidth: 0 }}>
                         <span style={{ display: 'block', fontWeight: 700, fontSize: 14.5 }}>{o.nome}</span>
                         {o.descricao && <span style={{ display: 'block', fontSize: 12.5, color: C.tinta2, marginTop: 1 }}>{o.descricao}</span>}
@@ -904,9 +908,24 @@ function MontarTarte({ festa, fechada, onClose, onAdicionar }) {
           <div style={{ fontSize: 12.5, color: C.tinta2, marginBottom: 6, minHeight: 17 }}>
             {!cm ? 'Escolha o tamanho' : falta.length ? `Falta escolher: ${falta.map(g => g.nome.toLowerCase()).join(' e ')}` : `${tam?.cm} cm · ${resumoEscolhas(festa, escolhas).map(x => x.split(': ')[1]).join(' · ')}`}
           </div>
-          <button type="button" disabled={!pronto} onClick={() => onAdicionar({ cm, escolhas, preco, qtd })} style={{
+          {feito && <div role="status" style={{ fontSize: 13, fontWeight: 700, color: '#136B48', marginBottom: 6 }}>✓ {feito}</div>}
+          <button type="button" disabled={!pronto} onClick={() => onAdicionar({ cm, escolhas, preco, qtd }, true)} style={{
             width: '100%', padding: 14, borderRadius: 14, border: 'none', background: C.azul, color: '#FFFFFF', fontWeight: 800, fontSize: 16, cursor: pronto ? 'pointer' : 'default', opacity: pronto ? 1 : .5, fontFamily: FONTE,
-          }}>{cm ? `Adicionar · ${fmtR(preco * qtd)}` : 'Escolha o tamanho'}</button>
+          }}>{cm ? `Adicionar e ir pro carrinho · ${fmtR(preco * qtd)}` : 'Escolha o tamanho'}</button>
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <button type="button" disabled={!pronto} onClick={() => {
+              onAdicionar({ cm, escolhas, preco, qtd }, false)
+              setFeito(`${qtd > 1 ? `${qtd} tartes adicionadas` : 'Tarte adicionada'} ao carrinho. Monte a próxima!`)
+              setCm(null); setEscolhas({}); setQtd(1); topo.current?.scrollTo({ top: 0, behavior: 'smooth' })
+            }} style={{
+              flex: 1, padding: 11, borderRadius: 12, border: `1.5px solid ${C.azul}`, background: '#FFFFFF', color: C.azul, fontWeight: 800, fontSize: 14, cursor: pronto ? 'pointer' : 'default', opacity: pronto ? 1 : .5, fontFamily: FONTE,
+            }}>+ Adicionar e montar outra</button>
+            {noCarrinho > 0 && (
+              <button type="button" onClick={onClose} style={{ flex: 1, padding: 11, borderRadius: 12, border: `1.5px solid ${C.linha}`, background: '#FFFFFF', color: C.tinta, fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: FONTE }}>
+                Voltar ao cardápio
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>
@@ -1607,6 +1626,17 @@ export default function PedidoExterno() {
         </div>
 
         <div style={{ padding: '20px 20px 120px' }}>
+          {temTarte && festa && (
+            <section aria-label="Encomenda de fim de ano" style={{ marginBottom: 20, padding: '16px 16px 14px', borderRadius: 16, background: C.azulEsc, color: '#FFFFFF', textAlign: 'center', boxShadow: '0 8px 20px rgba(14,60,104,.2)' }}>
+              <div style={{ fontSize: 11.5, fontWeight: 800, letterSpacing: '.08em', opacity: .8 }}>🎄 ENCOMENDA DE FIM DE ANO</div>
+              <div style={{ fontSize: 20, fontWeight: 800, lineHeight: 1.25, marginTop: 4 }}>Entrega e retirada no dia {dataCurta(festa.data)}</div>
+              <div style={{ fontSize: 14, opacity: .9 }}>{(d => d.charAt(0).toUpperCase() + d.slice(1))(dataLonga(festa.data))}</div>
+              <div style={{ marginTop: 10, padding: '9px 12px', borderRadius: 12, background: 'rgba(255,255,255,.12)', fontSize: 13.5, lineHeight: 1.45 }}>
+                ❄️ {festa.aviso}{carrinhoItens.some(it => !it.produto.festa) ? ' Os outros doces do pedido vão junto, no mesmo dia.' : ''}
+              </div>
+            </section>
+          )}
+
           {/* Order summary */}
           <div style={{ marginBottom: 24 }}>
             <div style={{ fontSize: 11, fontWeight: 700, color: '#5B6878', textTransform: 'uppercase', letterSpacing: '.05em', marginBottom: 8 }}>Seu pedido</div>
@@ -1652,13 +1682,6 @@ export default function PedidoExterno() {
               <span style={{ color: '#185D9C' }}>{fmtR(total)}</span>
             </div>
           </div>
-
-          {temTarte && festa && (
-            <div style={{ marginBottom: 18, padding: '12px 14px', borderRadius: 14, background: '#FFFFFF', border: `1.5px solid ${C.azul}`, fontSize: 13.5, lineHeight: 1.5, color: C.tinta }}>
-              <b style={{ color: C.azulEsc }}>🎄 Seu pedido sai {dataLonga(festa.data)}</b>
-              <div style={{ color: C.tinta2 }}>{festa.aviso}{carrinhoItens.some(it => !it.produto.festa) ? ' Os outros doces vão junto, no mesmo dia.' : ''}</div>
-            </div>
-          )}
 
           {/* Form */}
           <Field label="Nome completo">
@@ -2139,8 +2162,11 @@ export default function PedidoExterno() {
 
       {/* Carrinho */}
       {montando && festa && (
-        <MontarTarte festa={festa} fechada={festaFechada} onClose={() => setMontando(false)}
-          onAdicionar={(t) => { setTartes(ts => [...ts, { ...t, uid: `tarte-${Date.now()}` }]); setMontando(false) }} />
+        <MontarTarte festa={festa} fechada={festaFechada} noCarrinho={carrinhoCount} onClose={() => setMontando(false)}
+          onAdicionar={(t, irCarrinho) => {
+            setTartes(ts => [...ts, { ...t, uid: `tarte-${Date.now()}-${Math.random().toString(36).slice(2, 6)}` }])
+            if (irCarrinho) { setMontando(false); setStep('checkout'); window.scrollTo(0, 0) }
+          }} />
       )}
 
       {carrinhoCount > 0 && !aberto && !montando && (

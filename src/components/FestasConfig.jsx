@@ -19,15 +19,33 @@ const paraForm = (c) => ({
 })
 const paraSalvar = (f) => ({
   ...f, limite: f.limite === '' ? null : Math.max(0, Math.round(num(f.limite))),
-  tamanhos: f.tamanhos.filter(t => num(t.cm) > 0).map(t => ({ cm: String(num(t.cm)), preco: num(t.preco), serve: String(t.serve || '').trim() })),
+  tamanhos: f.tamanhos.filter(t => num(t.cm) > 0).map(t => ({ cm: String(num(t.cm)), preco: num(t.preco), serve: String(t.serve || '').trim(), ...(t.imagem ? { imagem: t.imagem } : {}) })),
   grupos: f.grupos.filter(g => String(g.nome || '').trim()).map(g => ({
     key: g.key || chave(g.nome), nome: g.nome.trim(), obrigatorio: !!g.obrigatorio,
     opcoes: (g.opcoes || []).filter(o => String(o.nome || '').trim()).map(o => ({
-      nome: o.nome.trim(), ...(o.descricao ? { descricao: o.descricao.trim() } : {}), ...(o.ativo === false ? { ativo: false } : {}),
+      nome: o.nome.trim(), ...(o.descricao ? { descricao: o.descricao.trim() } : {}), ...(o.ativo === false ? { ativo: false } : {}), ...(o.imagem ? { imagem: o.imagem } : {}),
       precos: Object.fromEntries(f.tamanhos.filter(t => num(t.cm) > 0).map(t => [String(num(t.cm)), num(o.precos?.[t.cm])])),
     })),
   })),
 })
+
+// Foto pequena de um tamanho ou de uma opção (toca pra trocar)
+function FotoMini({ url, onUrl, userId, show, rotulo }) {
+  const [subindo, setSubindo] = useState(false)
+  async function subir(file) {
+    if (!file) return
+    setSubindo(true)
+    try { onUrl(await uploadImage(`${userId}/festas-${Date.now()}.${(file.name.split('.').pop() || 'jpg').toLowerCase()}`, file)) }
+    catch (e) { show('Erro na foto: ' + e.message) }
+    finally { setSubindo(false) }
+  }
+  return (
+    <label title={url ? 'Trocar foto' : 'Pôr foto'} aria-label={`Foto de ${rotulo}`} style={{ width: 40, height: 40, borderRadius: 9, overflow: 'hidden', flexShrink: 0, cursor: 'pointer', display: 'grid', placeItems: 'center', border: '1px solid #3a3a3a', background: '#262626', fontSize: 15 }}>
+      {subindo ? '…' : url ? <img src={url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : '📷'}
+      <input type="file" accept="image/*" hidden onChange={e => subir(e.target.files?.[0])} />
+    </label>
+  )
+}
 
 export default function FestasConfig({ show }) {
   const { user } = useAuth()
@@ -124,10 +142,11 @@ export default function FestasConfig({ show }) {
 
       <section className="cf-card" aria-label="Tamanhos">
         <div className="cf-topo"><h2>Tamanhos (aros)</h2><button className="pd-btn vazado" onClick={() => set('tamanhos', [...f.tamanhos, { cm: '', preco: '', serve: '' }])}>+ Tamanho</button></div>
-        <div className="cf-festas-tab" style={{ gridTemplateColumns: '80px 120px minmax(0, 1fr) 36px' }}>
-          <span className="cf-festas-cab">Aro</span><span className="cf-festas-cab">Preço base</span><span className="cf-festas-cab">Serve</span><span />
+        <div className="cf-festas-tab" style={{ gridTemplateColumns: '40px 80px 120px minmax(0, 1fr) 36px' }}>
+          <span className="cf-festas-cab">Foto</span><span className="cf-festas-cab">Aro</span><span className="cf-festas-cab">Preço base</span><span className="cf-festas-cab">Serve</span><span />
           {f.tamanhos.map((t, i) => (
             <div key={i} style={{ display: 'contents' }}>
+              <FotoMini url={t.imagem} onUrl={u => setTam(i, 'imagem', u)} userId={user?.id} show={show} rotulo={`${t.cm} cm`} />
               <span className="cf-campo-num"><input inputMode="numeric" value={t.cm} onChange={e => setTam(i, 'cm', e.target.value.replace(/\D/g, ''))} aria-label="Aro em cm" /><i>cm</i></span>
               <span className="cf-campo-num"><i>R$</i><input inputMode="decimal" value={t.preco} onChange={e => setTam(i, 'preco', e.target.value)} aria-label="Preço base" /></span>
               <input className="pd-input" value={t.serve || ''} onChange={e => setTam(i, 'serve', e.target.value)} placeholder="ex.: 8 pessoas" aria-label="Serve quantas pessoas" />
@@ -135,7 +154,7 @@ export default function FestasConfig({ show }) {
             </div>
           ))}
         </div>
-        <div className="cf-dim">Preço base = massa sablé + base crocante (o que toda tarte leva), sem recheio e finalização.</div>
+        <div className="cf-dim">Preço base = massa sablé + base crocante (o que toda tarte leva), sem recheio e finalização. A foto do tamanho aparece quando o cliente escolhe (ex.: redonda no 18 e 21, fleurie no 23).</div>
       </section>
 
       {f.grupos.map((g, gi) => (
@@ -147,12 +166,13 @@ export default function FestasConfig({ show }) {
               {g.obrigatorio ? 'obrigatório' : 'opcional'}
             </label>
           </div>
-          <div className="cf-festas-tab" style={{ gridTemplateColumns: `minmax(140px, 1fr) repeat(${tams.length}, 92px) 36px` }}>
+          <div className="cf-festas-tab" style={{ gridTemplateColumns: `minmax(190px, 1fr) repeat(${tams.length}, 92px) 36px` }}>
             <span className="cf-festas-cab">Opção</span>{tams.map(t => <span key={t.cm} className="cf-festas-cab">+ no {t.cm} cm</span>)}<span />
             {(g.opcoes || []).map((o, oi) => (
               <div key={oi} style={{ display: 'contents' }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6, opacity: o.ativo === false ? 0.5 : 1 }}>
                   <input type="checkbox" checked={o.ativo !== false} onChange={e => setOp(gi, oi, 'ativo', e.target.checked ? undefined : false)} aria-label={`${o.nome || 'Opção'} disponível`} title="Disponível" />
+                  <FotoMini url={o.imagem} onUrl={u => setOp(gi, oi, 'imagem', u)} userId={user?.id} show={show} rotulo={o.nome || 'opção'} />
                   <input className="pd-input" value={o.nome} onChange={e => setOp(gi, oi, 'nome', e.target.value)} placeholder="ex.: Ganache de pistache" aria-label="Nome da opção" />
                 </span>
                 {tams.map(t => (
