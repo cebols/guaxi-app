@@ -4,8 +4,8 @@
 export const FESTAS_PADRAO = {
   ativo: false,
   nome: 'Tarte de Festas',
-  titulo: 'Monte sua tarte de Festas',
-  descricao: 'Todas levam massa sablé e base crocante de amêndoas com raspas de limão. Você escolhe o tamanho, o recheio e a finalização.',
+  titulo: 'Escolha sua tarte de Festas',
+  descricao: 'Três sabores pras Festas, em três tamanhos: 18 e 21 cm redondas e 23 cm fleurie (em pétalas). Escolha o sabor e o tamanho.',
   aviso: 'Sai congelada: guarde no freezer e tire pra degelar 3 horas antes de servir.',
   data: '2026-12-23',
   fecha_em: '2026-12-21',
@@ -17,15 +17,10 @@ export const FESTAS_PADRAO = {
     { cm: '23', preco: 170, serve: '14 pessoas' },
   ],
   grupos: [
-    { key: 'recheio', nome: 'Recheio', obrigatorio: true, opcoes: [
-      { nome: 'Ganache de pistache', precos: { 18: 25, 21: 34, 23: 41 } },
-      { nome: 'Ganache de tangerina', precos: { 18: 18, 21: 24.5, 23: 29.5 } },
-      { nome: 'Ganache de chocolate', precos: { 18: 15, 21: 20.5, 23: 24.5 } },
-    ] },
-    { key: 'finalizacao', nome: 'Finalização', obrigatorio: true, opcoes: [
-      { nome: 'Caramelo salgado', precos: { 18: 12, 21: 16.5, 23: 19.5 } },
-      { nome: 'Pasta de pistache pura', precos: { 18: 20, 21: 27, 23: 32.5 } },
-      { nome: 'Ganache montada de manjericão', precos: { 18: 15, 21: 20.5, 23: 24.5 } },
+    { key: 'sabor', nome: 'Sabor', obrigatorio: true, opcoes: [
+      { nome: 'Chocolate, Missô & Avelãs', descricao: 'Chocolate meio amargo com caramelo de missô e avelãs', precos: { 18: 20, 21: 27, 23: 32.5 } },
+      { nome: 'Pistache & Framboesa', descricao: 'Ganache de pistache com framboesa', precos: { 18: 30, 21: 41, 23: 49 } },
+      { nome: 'Limão, Manjericão & Tangerina', descricao: 'Curd de limão com manjericão e gel de tangerina', precos: { 18: 25, 21: 34, 23: 41 } },
     ] },
   ],
 }
@@ -43,6 +38,20 @@ export function precoTarte(festa, cm, escolhas = {}) {
   }
   return Math.round(p * 100) / 100
 }
+
+// Menor preço de um tamanho (base + a opção mais barata de cada grupo obrigatório)
+export function menorPreco(festa, cm) {
+  const tam = (festa?.tamanhos || []).find(t => String(t.cm) === String(cm))
+  if (!tam) return 0
+  let p = n(tam.preco)
+  for (const g of festa.grupos || []) {
+    if (!g.obrigatorio) continue
+    const precos = opcoesAtivas(g).map(o => n(o.precos?.[cm]))
+    if (precos.length) p += Math.min(...precos)
+  }
+  return Math.round(p * 100) / 100
+}
+export const menorPrecoGeral = (festa) => Math.min(...(festa?.tamanhos || []).map(t => menorPreco(festa, t.cm)))
 
 export const faltaEscolher = (festa, escolhas = {}) => (festa?.grupos || []).filter(g => g.obrigatorio && !escolhas[g.key])
 

@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useParams } from 'react-router-dom'
 import { getPublicProdutos, submitPedidoExterno, getPublicDeliveryConfig, registrarInteresse, getPedidosDoCliente, pixDoPedido, conferirPix, conferirCupom, indicacaoDoCliente, visitaPing } from '../services/db'
-import { precoTarte, faltaEscolher, opcoesAtivas, nomeTarte, resumoEscolhas, dataCurta, dataLonga } from '../lib/festas'
+import { precoTarte, faltaEscolher, opcoesAtivas, nomeTarte, resumoEscolhas, dataCurta, dataLonga, menorPreco, menorPrecoGeral } from '../lib/festas'
 import { pixCopiaECola } from '../lib/pix'
 
 const fmtR = (v) =>
@@ -809,7 +809,7 @@ function Input({ style, ...props }) {
 
 // ── Tartes de Festas ──────────────────────────────────────────
 function FaixaFestas({ festa, previa, fechada, onAbrir }) {
-  const menor = Math.min(...(festa.tamanhos || []).map(t => Number(t.preco) || 0))
+  const menor = menorPrecoGeral(festa)
   return (
     <section aria-label={festa.titulo} style={{ margin: '14px 12px 0', maxWidth: 536, marginInline: 'auto', borderRadius: 18, overflow: 'hidden', background: C.azulEsc, color: '#FFFFFF', boxShadow: '0 10px 24px rgba(14,60,104,.22)' }}>
       <button type="button" onClick={onAbrir} style={{ width: '100%', display: 'block', border: 'none', padding: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', textAlign: 'center', fontFamily: FONTE }}>
@@ -821,7 +821,7 @@ function FaixaFestas({ festa, previa, fechada, onAbrir }) {
             {fechada ? 'Encomendas encerradas' : `${(festa.tamanhos || []).map(t => `${t.cm}`).join(', ')} cm · a partir de ${fmtR(menor)}`}
           </span>
           <span style={{ fontSize: 12.5, opacity: .75 }}>Sai {dataLonga(festa.data)}{festa.fecha_em && !fechada ? ` · encomendas até ${dataCurta(festa.fecha_em)}` : ''}</span>
-          {!fechada && <span style={{ marginTop: 10, padding: '10px 18px', borderRadius: 99, background: '#FFFFFF', color: C.azulEsc, fontWeight: 800, fontSize: 14.5 }}>Montar minha tarte ›</span>}
+          {!fechada && <span style={{ marginTop: 10, padding: '10px 18px', borderRadius: 99, background: '#FFFFFF', color: C.azulEsc, fontWeight: 800, fontSize: 14.5 }}>Escolher minha tarte ›</span>}
         </div>
       </button>
     </section>
@@ -838,6 +838,11 @@ function MontarTarte({ festa, fechada, noCarrinho = 0, onClose, onAdicionar }) {
   const preco = cm ? precoTarte(festa, cm, escolhas) : 0
   const pronto = !!cm && !falta.length && !fechada
   const tam = (festa.tamanhos || []).find(t => String(t.cm) === String(cm))
+  const umGrupo = (festa.grupos || []).length === 1
+  const escolheuTudo = !faltaEscolher(festa, escolhas).length
+  // foto do topo: a do sabor escolhido, senão a do tamanho, senão a padrão
+  const opFoto = (festa.grupos || []).map(g => opcoesAtivas(g).find(o => o.nome === escolhas[g.key])).find(o => o?.imagem)
+  const fotoTopo = opFoto?.imagem || tam?.imagem || festa.imagem
   const titulo = { fontSize: 12, fontWeight: 800, letterSpacing: '.06em', textTransform: 'uppercase', color: C.tinta2, margin: '18px 0 8px' }
   const linhaOp = (on) => ({ display: 'flex', alignItems: 'center', gap: 12, width: '100%', padding: '13px 14px', borderRadius: 12, cursor: 'pointer', textAlign: 'left', fontFamily: FONTE,
     border: `1.5px solid ${on ? C.azul : C.linha}`, background: on ? 'rgba(24,93,156,.07)' : '#FFFFFF', color: C.tinta, marginBottom: 8 })
@@ -845,8 +850,8 @@ function MontarTarte({ festa, fechada, noCarrinho = 0, onClose, onAdicionar }) {
   return (
     <div ref={topo} role="dialog" aria-label={festa.titulo} style={{ position: 'fixed', inset: 0, zIndex: 60, background: C.creme, overflowY: 'auto', fontFamily: FONTE, color: C.tinta }}>
       <div style={{ maxWidth: 640, margin: '0 auto', paddingBottom: 170 }}>
-        <div style={{ position: 'relative', background: C.rosa, minHeight: (tam?.imagem || festa.imagem) ? 220 : 150, display: 'grid', placeItems: 'center' }}>
-          {(tam?.imagem || festa.imagem) ? <img src={tam?.imagem || festa.imagem} alt={tam ? `Tarte de ${tam.cm} cm` : ''} style={{ width: '100%', height: 260, objectFit: 'cover', display: 'block' }} />
+        <div style={{ position: 'relative', background: C.rosa, minHeight: fotoTopo ? 220 : 150, display: 'grid', placeItems: 'center' }}>
+          {fotoTopo ? <img src={fotoTopo} alt={opFoto ? opFoto.nome : tam ? `Tarte de ${tam.cm} cm` : ''} style={{ width: '100%', height: 260, objectFit: 'cover', display: 'block' }} />
             : <img src="/brand/guaxinim-v2.png" alt="" style={{ height: 96, opacity: .9 }} />}
           {tam && <span style={{ position: 'absolute', right: 12, bottom: 12, padding: '5px 11px', borderRadius: 99, background: 'rgba(255,255,255,.92)', color: C.azulEsc, fontWeight: 800, fontSize: 13 }}>{tam.cm} cm{tam.serve ? ` · serve ${tam.serve}` : ''}</span>}
           <button type="button" onClick={onClose} aria-label="Fechar" style={{ position: 'absolute', top: 12, left: 12, width: 40, height: 40, borderRadius: '50%', border: 'none', background: 'rgba(255,255,255,.92)', color: C.tinta, fontSize: 22, cursor: 'pointer', boxShadow: '0 4px 12px rgba(0,0,0,.12)' }}>←</button>
@@ -860,7 +865,36 @@ function MontarTarte({ festa, fechada, noCarrinho = 0, onClose, onAdicionar }) {
           </div>
           {fechada && <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 12, background: '#FDF3E3', color: '#8A5A12', fontSize: 13.5, fontWeight: 700 }}>As encomendas de Festas já fecharam.</div>}
 
-          <div style={titulo}>1. Tamanho</div>
+          {(festa.grupos || []).map((g, gi) => (
+            <div key={g.key}>
+              <div style={titulo}>{gi + 1}. {g.nome}{g.obrigatorio ? '' : ' (opcional)'}</div>
+              <div role="radiogroup" aria-label={g.nome}>
+                {!g.obrigatorio && (
+                  <button type="button" role="radio" aria-checked={!escolhas[g.key]} onClick={() => setEscolhas(e => ({ ...e, [g.key]: '' }))} style={linhaOp(!escolhas[g.key])}>
+                    {bolinha(!escolhas[g.key])}<span style={{ flex: 1 }}>Sem {g.nome.toLowerCase()}</span>
+                  </button>
+                )}
+                {opcoesAtivas(g).map(o => {
+                  const on = escolhas[g.key] === o.nome
+                  const p = cm ? Number(o.precos?.[cm]) || 0 : Math.min(...(festa.tamanhos || []).map(t => Number(o.precos?.[t.cm]) || 0))
+                  // um grupo só (ex.: Sabor): mostra o preço da tarte inteira, não o "+"
+                  const total = umGrupo ? (cm ? precoTarte(festa, cm, { ...escolhas, [g.key]: o.nome }) : Math.min(...(festa.tamanhos || []).map(t => precoTarte(festa, t.cm, { ...escolhas, [g.key]: o.nome })))) : null
+                  return (
+                    <button key={o.nome} type="button" role="radio" aria-checked={on} onClick={() => setEscolhas(e => ({ ...e, [g.key]: o.nome }))} style={{ ...linhaOp(on), ...(o.imagem ? { padding: '8px 14px 8px 8px' } : {}) }}>
+                      {o.imagem ? <img src={o.imagem} alt="" style={{ width: 58, height: 58, borderRadius: 10, objectFit: 'cover', flexShrink: 0, outline: on ? `2px solid ${C.azul}` : 'none' }} /> : bolinha(on)}
+                      <span style={{ flex: 1, minWidth: 0 }}>
+                        <span style={{ display: 'block', fontWeight: 700, fontSize: 14.5 }}>{o.nome}</span>
+                        {o.descricao && <span style={{ display: 'block', fontSize: 12.5, color: C.tinta2, marginTop: 1 }}>{o.descricao}</span>}
+                      </span>
+                      <span style={{ fontSize: 13.5, fontWeight: 700, color: C.azul, whiteSpace: 'nowrap', textAlign: 'right' }}>{total != null ? <>{cm ? '' : <small style={{ display: 'block', fontSize: 11, fontWeight: 600, color: C.tinta2 }}>a partir de</small>}{fmtR(total)}</> : p > 0 ? `${cm ? '' : 'a partir de '}+${fmtR(p)}` : 'incluso'}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
+
+          <div style={titulo}>{(festa.grupos || []).length + 1}. Tamanho</div>
           <div role="radiogroup" aria-label="Tamanho" style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(3, (festa.tamanhos || []).length)}, minmax(0, 1fr))`, gap: 8 }}>
             {(festa.tamanhos || []).map(t => {
               const on = String(cm) === String(t.cm)
@@ -872,38 +906,11 @@ function MontarTarte({ festa, fechada, noCarrinho = 0, onClose, onAdicionar }) {
                   {t.imagem && <img src={t.imagem} alt="" style={{ width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', display: 'block', marginBottom: 8 }} />}
                   <span style={{ display: 'block', fontSize: 22, fontWeight: 800 }}>{t.cm}<small style={{ fontSize: 13 }}> cm</small></span>
                   {t.serve && <span style={{ display: 'block', fontSize: 12, opacity: .85, marginTop: 2 }}>serve {t.serve}</span>}
-                  <span style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginTop: 4 }}>a partir de {fmtR(t.preco)}</span>
+                  <span style={{ display: 'block', fontSize: 12.5, fontWeight: 700, marginTop: 4 }}>{escolheuTudo ? fmtR(precoTarte(festa, t.cm, escolhas)) : `a partir de ${fmtR(menorPreco(festa, t.cm))}`}</span>
                 </button>
               )
             })}
           </div>
-
-          {(festa.grupos || []).map((g, gi) => (
-            <div key={g.key}>
-              <div style={titulo}>{gi + 2}. {g.nome}{g.obrigatorio ? '' : ' (opcional)'}</div>
-              <div role="radiogroup" aria-label={g.nome}>
-                {!g.obrigatorio && (
-                  <button type="button" role="radio" aria-checked={!escolhas[g.key]} onClick={() => setEscolhas(e => ({ ...e, [g.key]: '' }))} style={linhaOp(!escolhas[g.key])}>
-                    {bolinha(!escolhas[g.key])}<span style={{ flex: 1 }}>Sem {g.nome.toLowerCase()}</span>
-                  </button>
-                )}
-                {opcoesAtivas(g).map(o => {
-                  const on = escolhas[g.key] === o.nome
-                  const p = cm ? Number(o.precos?.[cm]) || 0 : Math.min(...(festa.tamanhos || []).map(t => Number(o.precos?.[t.cm]) || 0))
-                  return (
-                    <button key={o.nome} type="button" role="radio" aria-checked={on} onClick={() => setEscolhas(e => ({ ...e, [g.key]: o.nome }))} style={{ ...linhaOp(on), ...(o.imagem ? { padding: '8px 14px 8px 8px' } : {}) }}>
-                      {o.imagem ? <img src={o.imagem} alt="" style={{ width: 58, height: 58, borderRadius: 10, objectFit: 'cover', flexShrink: 0, outline: on ? `2px solid ${C.azul}` : 'none' }} /> : bolinha(on)}
-                      <span style={{ flex: 1, minWidth: 0 }}>
-                        <span style={{ display: 'block', fontWeight: 700, fontSize: 14.5 }}>{o.nome}</span>
-                        {o.descricao && <span style={{ display: 'block', fontSize: 12.5, color: C.tinta2, marginTop: 1 }}>{o.descricao}</span>}
-                      </span>
-                      <span style={{ fontSize: 13.5, fontWeight: 700, color: C.azul, whiteSpace: 'nowrap' }}>{p > 0 ? `${cm ? '' : 'a partir de '}+${fmtR(p)}` : 'incluso'}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          ))}
 
           <div style={titulo}>Quantidade</div>
           <div style={{ display: 'inline-flex', alignItems: 'center', background: C.azulClaro, borderRadius: 99 }}>
@@ -917,20 +924,20 @@ function MontarTarte({ festa, fechada, noCarrinho = 0, onClose, onAdicionar }) {
       <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, background: '#FFFFFF', borderTop: `1px solid ${C.linha}`, padding: '12px 16px' }}>
         <div style={{ maxWidth: 608, margin: '0 auto' }}>
           <div style={{ fontSize: 12.5, color: C.tinta2, marginBottom: 6, minHeight: 17 }}>
-            {!cm ? 'Escolha o tamanho' : falta.length ? `Falta escolher: ${falta.map(g => g.nome.toLowerCase()).join(' e ')}` : `${tam?.cm} cm · ${resumoEscolhas(festa, escolhas).map(x => x.split(': ')[1]).join(' · ')}`}
+            {faltaEscolher(festa, escolhas).length ? `Escolha o ${faltaEscolher(festa, escolhas).map(g => g.nome.toLowerCase()).join(' e o ')}${cm ? '' : ' e o tamanho'}` : !cm ? 'Agora escolha o tamanho' : `${resumoEscolhas(festa, escolhas).map(x => x.split(': ')[1]).join(' · ')} · ${tam?.cm} cm`}
           </div>
           {feito && <div role="status" style={{ fontSize: 13, fontWeight: 700, color: '#136B48', marginBottom: 6 }}>✓ {feito}</div>}
           <button type="button" disabled={!pronto} onClick={() => onAdicionar({ cm, escolhas, preco, qtd }, true)} style={{
             width: '100%', padding: 14, borderRadius: 14, border: 'none', background: C.azul, color: '#FFFFFF', fontWeight: 800, fontSize: 16, cursor: pronto ? 'pointer' : 'default', opacity: pronto ? 1 : .5, fontFamily: FONTE,
-          }}>{cm ? `Adicionar e ir pro carrinho · ${fmtR(preco * qtd)}` : 'Escolha o tamanho'}</button>
+          }}>{pronto ? `Adicionar e ir pro carrinho · ${fmtR(preco * qtd)}` : !escolheuTudo ? `Escolha o ${faltaEscolher(festa, escolhas)[0]?.nome.toLowerCase()}` : 'Escolha o tamanho'}</button>
           <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
             <button type="button" disabled={!pronto} onClick={() => {
               onAdicionar({ cm, escolhas, preco, qtd }, false)
-              setFeito(`${qtd > 1 ? `${qtd} tartes adicionadas` : 'Tarte adicionada'} ao carrinho. Monte a próxima!`)
+              setFeito(`${qtd > 1 ? `${qtd} tartes adicionadas` : 'Tarte adicionada'} ao carrinho. Escolha a próxima!`)
               setCm(null); setEscolhas({}); setQtd(1); topo.current?.scrollTo({ top: 0, behavior: 'smooth' })
             }} style={{
               flex: 1, padding: 11, borderRadius: 12, border: `1.5px solid ${C.azul}`, background: '#FFFFFF', color: C.azul, fontWeight: 800, fontSize: 14, cursor: pronto ? 'pointer' : 'default', opacity: pronto ? 1 : .5, fontFamily: FONTE,
-            }}>+ Adicionar e montar outra</button>
+            }}>+ Adicionar e escolher outra</button>
             {noCarrinho > 0 && (
               <button type="button" onClick={onClose} style={{ flex: 1, padding: 11, borderRadius: 12, border: `1.5px solid ${C.linha}`, background: '#FFFFFF', color: C.tinta, fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: FONTE }}>
                 Voltar ao cardápio
