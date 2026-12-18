@@ -110,7 +110,7 @@ export async function avisarDoDia(sb: SupabaseClient, cfg: Cfg, teste = false) {
     const entrega = p.tipo_entrega === 'Entrega'
     const quando = entrega
       ? `a entrega sai ${PER[String(p.periodo || '')] || 'hoje (o horário eu confirmo por aqui)'} e eu te mando o link do motorista por aqui`
-      : `tá separado pra você retirar${endereco ? ` na ${endereco}` : ' aqui na Guaxí'}`
+      : `é só vir buscar${endereco ? ` na ${endereco}` : ' aqui na Guaxí'} (o horário a gente combina por aqui)`
     const texto = `Oi${nome ? `, ${nome}` : ''}! Seu pedido ${p.id} da Guaxí é hoje 💛 ${quando[0].toUpperCase()}${quando.slice(1)}. Qualquer coisa, é só responder aqui.`
     const aberta = !!at?.ultima_msg_cliente_em && Date.now() - new Date(String(at.ultima_msg_cliente_em)).getTime() < JANELA_MS
     const como = !destino ? 'sem WhatsApp' : aberta ? 'conversa aberta' : Deno.env.get('WHATSAPP_TEMPLATE_HOJE') ? 'modelo da Meta' : 'sem como mandar'
