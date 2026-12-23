@@ -285,6 +285,7 @@ const AUTOMATICAS = [
   /Recebi seu pedido \*PED-\d+\*/,
   /^Recebi seu Pix do pedido/,
   /saiu pra entrega 🛵/,
+  /devolvemos R\$ [\d,]+ no seu Pix/,
   /O Pix do pedido \*PED-\d+\* venceu/,
   /Vi que você deixou .+ no carrinho do cardápio/,
   /Seu pedido PED-\d+ da Guaxí é hoje 💛/,

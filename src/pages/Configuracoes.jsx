@@ -427,7 +427,8 @@ function formDeEntrega(d = {}) {
   return {
     lojaCEP: d.lojaCEP || '', lojaEndereco: String(d.lojaEndereco || '').trim(), lojaPhone: d.lojaPhone || '',
     lalamoveProducao: d.lalamoveProducao === true, pix: d.pix || '',
-    raioKm: String(typeof d.raioKm === 'number' ? d.raioKm : 20), freteGratis: String(d.freteGratis ?? 0), freteMargemPct: String(d.freteMargemPct ?? 10), freteMargemMin: String(d.freteMargemMin ?? 1),
+    raioKm: String(typeof d.raioKm === 'number' ? d.raioKm : 20), freteGratis: String(d.freteGratis ?? 0),
+    antecedenciaH: String(typeof d.antecedenciaH === 'number' ? d.antecedenciaH : 24), devolucaoMinima: String(typeof d.devolucaoMinima === 'number' ? d.devolucaoMinima : 2), freteMargemPct: String(d.freteMargemPct ?? 10), freteMargemMin: String(d.freteMargemMin ?? 1),
     diasEntrega: d.diasEntrega || [], freteTiers: (d.freteTiers || []).map(t => ({ ate: String(t.ate), valor: String(t.valor) })),
   }
 }
@@ -521,7 +522,10 @@ function AbaEntrega({ show }) {
         ...atual,
         lojaCEP: f.lojaCEP.trim(), lojaEndereco: f.lojaEndereco.trim(), lojaPhone: f.lojaPhone.trim(),
         lalamoveProducao: f.lalamoveProducao, pix: f.pix.trim(),
-        raioKm: f.raioKm === '' ? 20 : Math.max(0, num(f.raioKm)), freteGratis: num(f.freteGratis), freteMargemPct: f.freteMargemPct === '' ? 10 : num(f.freteMargemPct), freteMargemMin: f.freteMargemMin === '' ? 1 : num(f.freteMargemMin),
+        raioKm: f.raioKm === '' ? 20 : Math.max(0, num(f.raioKm)),
+        antecedenciaH: f.antecedenciaH === '' ? 24 : Math.max(0, Math.round(num(f.antecedenciaH))),
+        devolucaoMinima: f.devolucaoMinima === '' ? 2 : Math.max(0, num(f.devolucaoMinima)),
+        freteGratis: num(f.freteGratis), freteMargemPct: f.freteMargemPct === '' ? 10 : num(f.freteMargemPct), freteMargemMin: f.freteMargemMin === '' ? 1 : num(f.freteMargemMin),
         diasEntrega: [...f.diasEntrega].sort(),
         freteTiers: f.freteTiers.filter(t => t.ate !== '' && t.valor !== '').map(t => ({ ate: num(t.ate), valor: num(t.valor) })).sort((a, b) => a.ate - b.ate),
         lojaLat: coords?.lat ?? atual.lojaLat ?? null, lojaLng: coords?.lng ?? atual.lojaLng ?? null,
@@ -577,6 +581,10 @@ function AbaEntrega({ show }) {
           <h2>Frete</h2>
           <label className="cf-num"><span>Entrega só até</span><span className="cf-campo-num"><input inputMode="decimal" value={f.raioKm} onChange={e => set('raioKm', e.target.value)} /><i>km</i></span><span>da loja</span></label>
           <div className="cf-dim" style={{ marginTop: -6 }}>Em linha reta. Mais longe que isso o cardápio e a GuaxiMina não aceitam entrega (só retirada). 0 = sem limite.</div>
+          <label className="cf-num"><span>Pedido de entrega com</span><span className="cf-campo-num"><input inputMode="numeric" value={f.antecedenciaH} onChange={e => set('antecedenciaH', e.target.value.replace(/\D/g, ''))} /><i>h</i></span><span>de antecedência</span></label>
+          <div className="cf-dim" style={{ marginTop: -6 }}>O cardápio só mostra horários que começam daqui a pelo menos esse tempo (manhã 9h, tarde 12h, noite 18h). Também é quando a rota daquele horário fecha.</div>
+          <label className="cf-num"><span>Devolver diferença do frete a partir de</span><span className="cf-campo-num"><i>R$</i><input inputMode="decimal" value={f.devolucaoMinima} onChange={e => set('devolucaoMinima', e.target.value)} /></span></label>
+          <div className="cf-dim" style={{ marginTop: -6 }}>Quando você chama o motorista e a rota sai mais barata, quem já pagou recebe a diferença de volta no Pix, sozinho. Diferenças menores que isso não são devolvidas.</div>
           <label className="cf-num"><span>Frete grátis acima de</span><span className="cf-campo-num"><i>R$</i><input inputMode="decimal" value={f.freteGratis} onChange={e => set('freteGratis', e.target.value)} /></span></label>
           <div className="cf-dim" style={{ marginTop: -6 }}>0 = nunca grátis</div>
           <label className="cf-num"><span>Margem sobre o Lalamove</span>

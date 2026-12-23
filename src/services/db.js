@@ -1033,6 +1033,9 @@ export async function getEncomendas() {
     aguardaPixAte: r.aguarda_pix_ate || null,
     formaPgto: r.forma_pgto || 'pix',           // cartao = paga na retirada (maquininha)   // pedido do cardápio esperando o Pix (cancela sozinho depois)
     pixPagoEm: r.pix_pago_em || null,
+    pixMpId: r.pix_mp_id || null,                // pago no Pix automático (dá pra devolver parte)
+    devolvido: Number(r.devolvido) || 0,
+    devolucoes: Array.isArray(r.devolucoes) ? r.devolucoes : [],
     desconto: Number(r.desconto) || 0, descontoTipo: r.desconto_tipo || null, cupomCodigo: r.cupom_codigo || null,
     envio: r.envios ? { id: r.envios.id, status: r.envios.status, shareLink: r.envios.share_link || null, periodo: r.envios.periodo || null } : null,
     createdAtTs: r.created_at || null,
@@ -2641,6 +2644,16 @@ async function chamarPix(acao, pedido, chave) {
 }
 export const pixDoPedido = (pedido, chave) => chamarPix('criar', pedido, chave)
 export const conferirPix = (pedido, chave) => chamarPix('conferir', pedido, chave)
+// Devolve parte do Pix (Mercado Pago) — só a dona logada
+export async function devolverPix(pedido, valor, motivo) {
+  const { data, error } = await supabase.functions.invoke('pix-mercadopago', { body: { acao: 'devolver', pedido, valor, motivo } })
+  if (error) {
+    let msg = error.message
+    try { const j = await error.context?.json(); if (j?.error) msg = j.error } catch { /* mantém a mensagem padrão */ }
+    throw new Error(msg)
+  }
+  return data
+}
 
 // ── Cupons e Indica e ganha ──
 export async function conferirCupom(userId, codigo, telefone, subtotal) {

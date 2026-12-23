@@ -38,7 +38,7 @@ export async function avisarRastreio(sb: SupabaseClient, envioId: number, cfg: C
   if (!envio || !link) return { enviados: 0, pendentes: [] as string[], motivo: 'sem link' }
 
   const [{ data: peds }, { data: ats }] = await Promise.all([
-    sb.from('encomendas').select('id, cliente, contato, status, rastreio_auto, rastreio_enviado_em').eq('envio_id', envioId),
+    sb.from('encomendas').select('id, cliente, contato, status, rastreio_auto, rastreio_enviado_em, frete, devolucoes').eq('envio_id', envioId),
     sb.from('atendimentos').select('telefone, ultima_msg_cliente_em'),
   ])
   const agora = new Date().toISOString()
@@ -54,11 +54,20 @@ export async function avisarRastreio(sb: SupabaseClient, envioId: number, cfg: C
     if (!destino) { pendentes.push(nome || String(p.id)); continue }
 
     const aberta = at?.ultima_msg_cliente_em && Date.now() - new Date(String(at.ultima_msg_cliente_em)).getTime() < JANELA_MS
-    const texto = `Oi${nome ? `, ${nome}` : ''}! Seu pedido ${p.id} saiu pra entrega 🛵 Dá pra acompanhar o motorista por aqui: ${link}`
+    // frete que ficou mais barato (rota compartilhada) e já voltou pro Pix no despacho
+    const devFrete = (Array.isArray(p.devolucoes) ? p.devolucoes as { valor?: number; motivo?: string }[] : [])
+      .filter(d => String(d.motivo || '').startsWith('frete')).reduce((t, d) => t + (Number(d.valor) || 0), 0)
+    const brl = (v: number) => `R$ ${v.toFixed(2).replace('.', ',')}`
+    const extraDev = devFrete > 0 ? `\n\nE como teve mais entregas na sua região, seu frete ficou ${brl(Number(p.frete) || 0)}: devolvemos ${brl(devFrete)} no seu Pix 💛` : ''
+    const texto = `Oi${nome ? `, ${nome}` : ''}! Seu pedido ${p.id} saiu pra entrega 🛵 Dá pra acompanhar o motorista por aqui: ${link}${extraDev}`
     let ok = false
     try {
       if (aberta) { await sendMetaMessage(destino, texto, cfg); ok = true }
-      else ok = await enviarModelo(destino, nome, String(p.id), link, cfg)
+      else {
+        ok = await enviarModelo(destino, nome, String(p.id), link, cfg)
+        // conversa fechada: a devolução vai num modelo à parte (se existir)
+        if (ok && devFrete > 0) await enviarModelo(destino, nome, brl(devFrete), brl(Number(p.frete) || 0), cfg, 'WHATSAPP_TEMPLATE_DEVOLUCAO')
+      }
     } catch (e) { console.error('rastreio', p.id, e) }
 
     if (!ok) { pendentes.push(nome || String(p.id)); continue }

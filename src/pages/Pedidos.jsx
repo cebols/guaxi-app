@@ -9,7 +9,7 @@ import NovoPedidoForm from '../components/NovoPedidoForm'
 import {
   getProdutos, getEncomendas, getClientes, updateStatusEncomenda, updateEncomendaItens, deletePedido,
   reconciliarBaixasPedidos, getContatosAtendimento, acharContato, janelaAberta, enviarWhatsApp,
-  atualizarPedido, marcarPagoCom, loadUserConfig, pixDoPedido, aguardandoPix,
+  atualizarPedido, marcarPagoCom, devolverPix, loadUserConfig, pixDoPedido, aguardandoPix,
 } from '../services/db'
 import { usePedidoMudou } from '../hooks/useRealtimePedidos'
 import { pixCopiaECola } from '../lib/pix'
@@ -225,6 +225,50 @@ function CardPedido({ p, onAbrir, onAcao }) {
         </div>
       </div>
     </article>
+  )
+}
+
+// Devolver parte do Pix (Mercado Pago): frete que ficou mais barato, sobra de pedido editado
+function DevolverPix({ p, onFeito }) {
+  const [aberto, setAberto] = useState(false)
+  const [valor, setValor] = useState('')
+  const [motivo, setMotivo] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const lista = p.devolucoes || []
+  const v = Math.round((parseFloat(String(valor).replace(',', '.')) || 0) * 100) / 100
+  async function devolver() {
+    if (!(v > 0)) return
+    if (!window.confirm(`Devolver ${fmtR(v)} pro Pix de ${primeiroNome(p) || 'cliente'}? O dinheiro volta na hora pra conta que pagou.`)) return
+    setEnviando(true)
+    try {
+      const r = await devolverPix(p.id, v, motivo.trim() || 'devolução')
+      setAberto(false); setValor(''); setMotivo('')
+      onFeito(`Devolvido ${fmtR(r.devolvido)} no Pix${r.total_devolvido > r.devolvido ? ` · total ${fmtR(r.total_devolvido)}` : ''}`)
+    } catch (e) { window.alert('Não foi: ' + e.message) }
+    finally { setEnviando(false) }
+  }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+      {lista.map((d, i) => (
+        <div key={i} style={{ fontSize: 12.5, color: '#34d39a' }}>↩ Devolvido {fmtR(d.valor)} · {d.motivo}{d.em ? ` · ${new Date(d.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}</div>
+      ))}
+      {!aberto ? (
+        <button className="pd-link" style={{ alignSelf: 'flex-start' }} onClick={() => setAberto(true)}>Devolver parte do Pix</button>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10, borderRadius: 10, border: '1px solid #3a3a3a' }}>
+          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>R$</span>
+            <input className="pd-input" inputMode="decimal" placeholder="0,00" value={valor} onChange={e => setValor(e.target.value)} style={{ width: 90, textAlign: 'right' }} aria-label="Valor a devolver" />
+            <input className="pd-input" placeholder="motivo (ex.: frete, sobra)" value={motivo} onChange={e => setMotivo(e.target.value)} style={{ flex: 1, minWidth: 0 }} aria-label="Motivo" />
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <button className="pd-btn vazado" style={{ flex: 1 }} onClick={() => setAberto(false)}>Cancelar</button>
+            <button className="pd-btn verde" style={{ flex: 1 }} disabled={enviando || !(v > 0)} onClick={devolver}>{enviando ? 'Devolvendo…' : `Devolver ${v > 0 ? fmtR(v) : ''}`}</button>
+          </div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-tertiary)' }}>Volta pro Pix de quem pagou, pelo Mercado Pago. Não dá pra desfazer.</div>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -552,6 +596,7 @@ function DetalhePedido({ p, pix, contatos, produtos = [], msgInicial, onBack, on
                   <ChipsPagoCom valor={p.pagoCom} total={Number(p.valor) || 0} cfg={getConfig()} disabled={ocupado}
                     onChange={k => salvar(() => marcarPagoCom(p.id, k), 'Forma de pagamento salva')} />
                 )}
+                {p.pgto === 'Pago' && p.pixMpId && <DevolverPix p={p} sugestao={0} onFeito={(msg) => salvar(async () => {}, msg)} />}
                 {p.pgto === 'Pago' && p.pixPagoEm && (
                   <div style={{ fontSize: 13, color: '#34d39a', fontWeight: 700 }}>Pago no Pix (Mercado Pago) às {horaDe(p.pixPagoEm)} ✓</div>
                 )}

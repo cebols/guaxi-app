@@ -609,7 +609,9 @@ ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS desconto_tipo text;   -- cupom |
 ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS forma_pgto text;
 ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS entregue_em timestamptz;
 ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS aviso_dia_em timestamptz;    -- mandou "seu pedido é hoje" (cron da manhã)
-ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS pago_com text;         -- pix | dinheiro | debito | credito (taxa do cartão nas contas)   -- quando virou Entregue (Início: "saiu hoje")
+ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS pago_com text;
+ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS devolvido  numeric NOT NULL DEFAULT 0;      -- total devolvido no Pix (frete que ficou mais barato, sobra)
+ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS devolucoes jsonb NOT NULL DEFAULT '[]'::jsonb; -- [{ valor, motivo, em, id }] (Mercado Pago)         -- pix | dinheiro | debito | credito (taxa do cartão nas contas)   -- quando virou Entregue (Início: "saiu hoje")
 ALTER TABLE visitas ADD COLUMN IF NOT EXISTS telefone text;          -- WhatsApp inteiro (só dígitos), pra chamar do painel
 ALTER TABLE links_cliente ADD COLUMN IF NOT EXISTS telefone text;      -- pix | cartao (só retirada: paga na hora, na maquininha)
 
@@ -1107,6 +1109,16 @@ BEGIN
     RAISE EXCEPTION 'Informe nome e WhatsApp';
   END IF;
 
+  -- Antecedência mínima da entrega (pedido do cardápio): o período tem que começar daqui a X horas
+  IF v_entrega AND coalesce(p_canal, 'FormExterno') = 'FormExterno' AND p_data_entrega IS NOT NULL THEN
+    v_raio := coalesce((SELECT CASE WHEN jsonb_typeof(config->'delivery'->'antecedenciaH') = 'number' THEN (config->'delivery'->>'antecedenciaH')::numeric END
+                          FROM user_config WHERE user_id = p_user_id), 24);
+    IF v_raio > 0 AND ((p_data_entrega + CASE v_periodo WHEN 'tarde' THEN time '12:00' WHEN 'noite' THEN time '18:00' ELSE time '09:00' END)
+                       AT TIME ZONE 'America/Sao_Paulo') < now() + make_interval(hours => v_raio::int) THEN
+      RAISE EXCEPTION 'Esse horário de entrega não dá mais: a gente precisa de % horas pra preparar. Escolha um horário mais pra frente.', v_raio::int;
+    END IF;
+  END IF;
+
   -- Raio de entrega: endereço longe (ou que não achou no mapa) não vira pedido de entrega
   IF v_entrega THEN
     v_raio := raio_entrega_km(p_user_id);
@@ -1285,7 +1297,7 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $
       'data', e.data_entrega, 'periodo', e.periodo, 'tipo', e.tipo_entrega, 'criado', e.created_at,
       'itens', (SELECT coalesce(jsonb_agg(jsonb_build_object('produto', i.produto, 'qtd', i.quantidade) ORDER BY i.id), '[]'::jsonb)
                   FROM encomenda_itens i WHERE i.encomenda_id = e.id AND i.produto NOT LIKE '↳%'),
-      'envio', v.status, 'pague_ate', e.aguarda_pix_ate, 'desconto', e.desconto, 'desconto_tipo', e.desconto_tipo, 'cupom', e.cupom_codigo, 'forma_pgto', e.forma_pgto,
+      'envio', v.status, 'pague_ate', e.aguarda_pix_ate, 'desconto', e.desconto, 'desconto_tipo', e.desconto_tipo, 'cupom', e.cupom_codigo, 'forma_pgto', e.forma_pgto, 'frete', e.frete, 'devolvido', e.devolvido,
       'rastreio', CASE WHEN v.status IN ('ON_GOING', 'PICKED_UP') THEN v.share_link END
     ) AS x
     FROM encomendas e LEFT JOIN envios v ON v.id = e.envio_id

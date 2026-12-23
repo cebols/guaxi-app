@@ -262,6 +262,43 @@ async function vencidos(sb: SupabaseClient, req: Request) {
   return json({ cancelados: feitos })
 }
 
+// Devolução parcial do Pix (frete que ficou mais barato, sobra de pedido editado).
+// Só a dona logada ou o próprio sistema (service role) — nunca pelo segredo do cliente.
+// Body: { pedido, valor, motivo, chave_idem? } → { devolvido, total_devolvido }
+async function devolver(sb: SupabaseClient, req: Request, body: { pedido?: string; valor?: number; motivo?: string; chave_idem?: string }) {
+  const id = String(body.pedido || '').trim()
+  if (!/^PED-\d{1,6}$/.test(id)) return json({ error: 'Pedido inválido' }, 400)
+  const { data: p } = await sb.from('encomendas').select('id, user_id, cliente, contato, pgto, status, pix_mp_id, devolvido, devolucoes').eq('id', id).maybeSingle()
+  if (!p) return json({ error: 'Pedido não encontrado' }, 404)
+  const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '')
+  let ok = !!token && token === Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  if (!ok && token) { const { data: auth } = await sb.auth.getUser(token); ok = !!auth?.user && auth.user.id === p.user_id }
+  if (!ok) return json({ error: 'Sem permissão' }, 403)
+  if (p.pgto !== 'Pago' || !p.pix_mp_id) return json({ error: 'Só dá pra devolver pedido pago no Pix automático (Mercado Pago)' }, 409)
+  const valor = Math.round(Number(body.valor) * 100) / 100
+  if (!(valor > 0)) return json({ error: 'Valor inválido' }, 400)
+  const pag = await lerPagamento(p.pix_mp_id)
+  if (!pag || pag.status !== 'approved' && pag.status !== 'refunded') return json({ error: 'Não achei o pagamento no Mercado Pago' }, 502)
+  const pago = Number(pag.transaction_amount) || 0
+  const jaDevolvido = Number(p.devolvido) || 0
+  if (valor > Math.round((pago - jaDevolvido) * 100) / 100 + 0.001) return json({ error: `Dá pra devolver no máximo ${fmtR(pago - jaDevolvido)}` }, 400)
+  const r = await mp(`/v1/payments/${encodeURIComponent(String(p.pix_mp_id))}/refunds`, {
+    method: 'POST',
+    headers: { 'X-Idempotency-Key': String(body.chave_idem || `dev-${id}-${Math.round(valor * 100)}-${jaDevolvido}`).slice(0, 64) },
+    body: JSON.stringify({ amount: valor }),
+  })
+  const j = await r.json().catch(() => null) as { id?: number; status?: string; message?: string; cause?: { description?: string }[] } | null
+  if (!r.ok) return json({ error: `Mercado Pago recusou a devolução: ${j?.message || j?.cause?.[0]?.description || r.status}` }, 502)
+  const motivo = String(body.motivo || 'devolução').slice(0, 60)
+  const lista = Array.isArray(p.devolucoes) ? p.devolucoes : []
+  if (j?.id && lista.some((d: { id?: string }) => String(d.id) === String(j.id))) return json({ devolvido: valor, total_devolvido: jaDevolvido, repetido: true })
+  const total = Math.round((jaDevolvido + valor) * 100) / 100
+  await sb.from('encomendas').update({
+    devolvido: total, devolucoes: [...lista, { valor, motivo, em: new Date().toISOString(), id: j?.id ? String(j.id) : null, status: j?.status || null }],
+  }).eq('id', id)
+  return json({ devolvido: valor, total_devolvido: total, status: j?.status })
+}
+
 // Carrinho esquecido (cron a cada 10 min): cliente conhecido parou no carrinho/checkout há
 // 40 min–3 h, não comprou depois e conversou com a GuaxiMina nas últimas 24 h → ela lembra.
 // Só se a dona ligou (Vendas › Visitas). Uma vez por pessoa por dia.
@@ -324,6 +361,7 @@ Deno.serve(async (req: Request) => {
     let body: { pedido?: string; chave?: string; acao?: string } = {}
     try { body = await req.json() } catch { return json({ error: 'Corpo inválido' }, 400) }
     const qual = acao || body.acao
+    if (qual === 'devolver') return await devolver(sb, req, body as { pedido?: string; valor?: number; motivo?: string; chave_idem?: string })
     const p = await acharPedido(sb, req, body)
     if (!p) return json({ error: 'Pedido não encontrado' }, 404)
     if (qual === 'criar') return await criar(sb, p)

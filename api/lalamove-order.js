@@ -32,7 +32,7 @@ export default async function handler(req, res) {
 
     const { data: pedidos } = await sb
       .from('encomendas')
-      .select('id, cliente, contato, endereco, obs, entrega_lat, entrega_lng, frete')
+      .select('id, cliente, contato, endereco, obs, entrega_lat, entrega_lng, frete, valor, pgto, pix_mp_id')
       .eq('envio_id', envioId)
       .eq('user_id', userId)
       .not('entrega_lat', 'is', null)
@@ -101,8 +101,30 @@ export default async function handler(req, res) {
       let   fNovo   = Math.max(floor, precoFrete(share, delivery))
       const fAntigo = Number(pedidos[i].frete) || 0
       if (fAntigo > 0) fNovo = Math.min(fNovo, fAntigo)   // nunca aumenta o que já foi cotado
-      await sb.from('encomendas').update({ frete: fNovo }).eq('id', pedidos[i].id)
+      fNovo = Math.round(fNovo * 100) / 100
+      const diff = Math.round((fAntigo - fNovo) * 100) / 100
+      // o total do pedido acompanha o frete novo (o que ficou mais barato sai do total)
+      await sb.from('encomendas').update({ frete: fNovo, ...(diff > 0 ? { valor: Math.max(0, (Number(pedidos[i].valor) || 0) - diff) } : {}) }).eq('id', pedidos[i].id)
       ajustes.push({ id: pedidos[i].id, cliente: pedidos[i].cliente, antes: fAntigo, depois: fNovo })
+    }
+
+    // 3b) Quem já pagou no Pix recebe a diferença de volta (só valendo; no modo teste não mexe em dinheiro)
+    const minimo = typeof delivery.devolucaoMinima === 'number' ? delivery.devolucaoMinima : 2
+    const devolucoes = []
+    for (const a of ajustes) {
+      const p = pedidos.find(x => x.id === a.id)
+      const diff = Math.round((a.antes - a.depois) * 100) / 100
+      if (diff < minimo || p?.pgto !== 'Pago' || !p?.pix_mp_id) continue
+      if (SANDBOX) { devolucoes.push({ id: a.id, valor: diff, simulado: true }); continue }
+      try {
+        const r = await fetch(`${SUPABASE_URL}/functions/v1/pix-mercadopago`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SERVICE_KEY}` },
+          body: JSON.stringify({ acao: 'devolver', pedido: a.id, valor: diff, motivo: 'frete mais barato (rota compartilhada)', chave_idem: `frete-${a.id}-${envioId}` }),
+        })
+        const j = await r.json().catch(() => ({}))
+        devolucoes.push({ id: a.id, valor: diff, ok: r.ok, erro: r.ok ? undefined : j.error })
+      } catch (e) { devolucoes.push({ id: a.id, valor: diff, ok: false, erro: e.message }) }
     }
 
     // 4) Grava no envio
@@ -122,6 +144,7 @@ export default async function handler(req, res) {
       custo: C,
       cobrado: ajustes.reduce((s, a) => s + a.depois, 0),
       ajustes,   // frete antes/depois por pedido — pra avisar os clientes
+      devolucoes, // diferença devolvida no Pix de cada pedido pago
       currency: od.priceBreakdown?.currency,
       sandbox: SANDBOX,
     })

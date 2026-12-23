@@ -425,6 +425,11 @@ function SeusPedidos({ pedidos, pix, pixPor = {}, produtos, onPedirDeNovo }) {
                 Acompanhar o motorista ›
               </a>
             )}
+            {Number(p.devolvido) > 0 && (
+              <div style={{ fontSize: 13, color: '#136B48', background: '#E7F7EF', borderRadius: 10, padding: '7px 10px', marginTop: 8, lineHeight: 1.4 }}>
+                💸 Seu frete ficou {fmtR(p.frete)}: devolvemos <b>{fmtR(p.devolvido)}</b> no seu Pix
+              </div>
+            )}
             {pago ? (
               <div style={{ fontSize: 13, fontWeight: 700, color: '#1F9D6B', marginTop: 8 }}>Pagamento confirmado ✓</div>
             ) : falta > 0 && p.forma_pgto === 'cartao' ? (
@@ -2061,6 +2066,11 @@ export default function PedidoExterno() {
                 <div style={{ ...l, padding: '12px 0 10px', borderTop: `1px solid ${C.linha}`, fontSize: 18, fontWeight: 800, color: C.tinta }}>
                   <span>Total</span><span style={{ color: C.azul }}>{fmtR(total - desconto + (fr || 0))}</span>
                 </div>
+                {fr > 0 && (
+                  <div style={{ margin: '0 0 10px', padding: '9px 11px', borderRadius: 10, background: C.azulClaro, color: C.azulEsc, fontSize: 12.5, lineHeight: 1.45 }}>
+                    🛵 <b>Esse é o frete máximo.</b> Se tiver outras entregas na sua região no mesmo horário, ele fica mais barato e a diferença volta pro seu Pix no dia da entrega.
+                  </div>
+                )}
               </>)
             })()}
           </div>

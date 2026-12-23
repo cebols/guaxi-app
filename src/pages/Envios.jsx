@@ -204,7 +204,10 @@ export default function Envios() {
     try {
       if (sel !== envio.veiculo) await atualizarEnvio(envio.id, { veiculo: sel })
       const r = await despacharEnvio(user.id, envio.id)
-      show(r.sandbox ? `Despacho de teste feito (custo simulado ${fmtR(r.custo)})` : `Motorista chamado! Custo ${fmtR(r.custo)}`)
+      const dev = (r.devolucoes || []).filter(d => d.ok || d.simulado)
+      const devTxt = dev.length ? ` · ${r.sandbox ? 'devolveria' : 'devolvido'} ${fmtR(dev.reduce((t, d) => t + d.valor, 0))} de frete no Pix (${dev.length} ${dev.length === 1 ? 'pedido' : 'pedidos'})` : ''
+      const falhou = (r.devolucoes || []).filter(d => d.ok === false)
+      show((r.sandbox ? `Despacho de teste feito (custo simulado ${fmtR(r.custo)})` : `Motorista chamado! Custo ${fmtR(r.custo)}`) + devTxt + (falhou.length ? ` · ${falhou.length} devolução não foi: veja no pedido` : ''))
       setDisp(null); reload()
     } catch (err) { show('Erro: ' + err.message); setDisp(d => d ? { ...d, confirming: false } : d) }
   }

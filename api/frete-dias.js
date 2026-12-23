@@ -31,6 +31,7 @@ function assinar(userId, date, preco, lat, lng, frag, periodo = null) {
   return crypto.createHmac('sha256', segredo).update(msg).digest('hex')
 }
 const PERIODOS = ['manha', 'tarde', 'noite']
+const HORA_INICIO = { manha: 9, tarde: 12, noite: 18 }   // hora em Brasília em que cada período começa
 
 // Mesma conta do banco (dist_km): distância em linha reta, em km
 function distLinhaReta(lat1, lng1, lat2, lng2) {
@@ -63,6 +64,7 @@ export default async function handler(req, res) {
     const diasSemana  = Array.isArray(delivery.diasEntrega) ? delivery.diasEntrega : [] // 0=dom..6=sáb
     const freteGratis = Number(delivery.freteGratis || 0)
     const lojaLat = delivery.lojaLat, lojaLng = delivery.lojaLng
+    const antecedenciaH = typeof delivery.antecedenciaH === 'number' ? delivery.antecedenciaH : 24
 
     if (!lojaLat || !lojaLng)      { res.status(400).json({ error: 'Loja sem coordenadas (salve o CEP da loja em Configurações)' }); return }
     // Raio de entrega (linha reta; padrão 20 km, 0 = sem limite): longe nem cota no Lalamove
@@ -84,7 +86,7 @@ export default async function handler(req, res) {
         if (d.getTime() > hojeUTC && d.getTime() <= hojeUTC + 30 * 864e5) datas.push(d)
       }
     } else {
-      for (let i = 1; i <= JANELA && datas.length < OPCOES; i++) {
+      for (let i = 1; i <= JANELA && datas.length < OPCOES + 1; i++) {
         const d = new Date(hojeUTC + i * 864e5)
         if (diasSemana.includes(d.getUTCDay())) datas.push(d)
       }
@@ -141,11 +143,14 @@ export default async function handler(req, res) {
       // Pedidos ainda sem período não entram na conta de nenhum.
       const periodos = []
       for (const per of PERIODOS) {
+        // antecedência mínima: o período tem que começar daqui a X horas (padrão 24)
+        if (d.getTime() + (HORA_INICIO[per] + 3) * 3600e3 < Date.now() + antecedenciaH * 3600e3) continue
         const daRota = reservados.filter(p => p.periodo === per)
         const r = await precoNaRota(daRota)
         periodos.push({ periodo: per, pedidos: daRota.length, preco: r.preco, compartilhado: daRota.length > 0 && r.compartilhado,
                         assinatura: assinar(userId, key, r.preco, lat, lng, frag, per) })
       }
+      if (!periodos.length) continue
       // Resumo do dia (agente do WhatsApp / pedido sem período): o período mais barato
       const melhor = [...periodos].sort((a, b) => a.preco - b.preco || b.pedidos - a.pedidos)[0]
       dias.push({ date: key, weekday: d.getUTCDay(), pedidos: reservados.length, veiculo: veicCliente, preco: melhor.preco, gratis,
@@ -153,7 +158,7 @@ export default async function handler(req, res) {
                   assinatura: assinar(userId, key, melhor.preco, lat, lng, frag) })
     }
 
-    res.status(200).json({ dias, precoSolo })
+    res.status(200).json({ dias: dias.slice(0, OPCOES), precoSolo, antecedenciaH })
   } catch (e) {
     console.error('frete-dias', e)
     res.status(500).json({ error: 'Não foi possível calcular o frete agora' })
