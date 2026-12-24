@@ -64,7 +64,9 @@ export default async function handler(req, res) {
     const diasSemana  = Array.isArray(delivery.diasEntrega) ? delivery.diasEntrega : [] // 0=dom..6=sáb
     const freteGratis = Number(delivery.freteGratis || 0)
     const lojaLat = delivery.lojaLat, lojaLng = delivery.lojaLng
-    const antecedenciaH = typeof delivery.antecedenciaH === 'number' ? delivery.antecedenciaH : 24
+    // pedido manual da dona (app): sem antecedência mínima e pode ser pra hoje — é só cotação
+    const dono = req.body?.dono === true
+    const antecedenciaH = dono ? 0 : (typeof delivery.antecedenciaH === 'number' ? delivery.antecedenciaH : 24)
 
     if (!lojaLat || !lojaLng)      { res.status(400).json({ error: 'Loja sem coordenadas (salve o CEP da loja em Configurações)' }); return }
     // Raio de entrega (linha reta; padrão 20 km, 0 = sem limite): longe nem cota no Lalamove
@@ -83,7 +85,7 @@ export default async function handler(req, res) {
     if (pedidas.length) {
       for (const ds of pedidas) {
         const d = new Date(ds + 'T00:00:00Z')
-        if (d.getTime() > hojeUTC && d.getTime() <= hojeUTC + 30 * 864e5) datas.push(d)
+        if ((dono ? d.getTime() >= hojeUTC : d.getTime() > hojeUTC) && d.getTime() <= hojeUTC + 30 * 864e5) datas.push(d)
       }
     } else {
       for (let i = 1; i <= JANELA && datas.length < OPCOES + 1; i++) {

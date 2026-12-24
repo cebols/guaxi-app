@@ -1,8 +1,30 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { saveCliente, savePedido } from '../services/db'
 import { ChipsPagoCom } from './PagoCom'
 import { getConfig } from '../hooks/useConfig'
+import { useAuth } from '../contexts/AuthContext'
+
+// CEP → endereço + coordenadas (BrasilAPI; sem coordenada, acha pelo bairro no OpenStreetMap)
+async function buscarCep(cep) {
+  const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${cep}`)
+  if (!r.ok) throw new Error('CEP não encontrado')
+  const d = await r.json()
+  let lat = parseFloat(d.location?.coordinates?.latitude ?? d.latitude), lng = parseFloat(d.location?.coordinates?.longitude ?? d.longitude)
+  if (!(lat && lng)) {
+    const q = [d.street, d.neighborhood, d.city, d.state, 'Brazil'].filter(Boolean).join(', ')
+    const nr = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1`)
+    const nd = await nr.json().catch(() => [])
+    if (!nd?.[0]) {
+      const q2 = [d.neighborhood, d.city, d.state, 'Brazil'].filter(Boolean).join(', ')
+      const nd2 = await (await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q2)}&format=json&limit=1`)).json().catch(() => [])
+      if (!nd2?.[0]) throw new Error('Não achei esse CEP no mapa')
+      lat = parseFloat(nd2[0].lat); lng = parseFloat(nd2[0].lon)
+    } else { lat = parseFloat(nd[0].lat); lng = parseFloat(nd[0].lon) }
+  }
+  const r5 = x => Math.round(x * 1e5) / 1e5
+  return { lat: r5(lat), lng: r5(lng), rua: d.street || '', bairro: d.neighborhood || '', cidade: d.city || '' }
+}
 
 // ── Novo pedido / venda já feita ─────────────────────────────────────────────
 // Usado no Início (sheet) e em Pedidos (página). Combos ("Cookie + Cookie")
@@ -244,6 +266,12 @@ export default function NovoPedidoForm({ produtos, clientes, encomendas, onSaved
   const [seletor, setSeletor] = useState(false)
   const [montando, setMontando] = useState(null) // { prod, key? }
   const [saving, setSaving] = useState(false)
+  const { user } = useAuth() || {}
+  // Frete pelo CEP (mesma conta do cardápio: Lalamove + rota compartilhada do dia)
+  const [cep, setCep] = useState('')
+  const [local, setLocal] = useState(null)        // { lat, lng, rua, bairro, cidade }
+  const [cota, setCota] = useState(null)          // { estado: 'calc'|'ok'|'erro'|'fora', ... }
+  const freteManual = useRef(false)               // dona digitou o frete → não sobrescreve
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
   const lista = produtos || []
   const prodPorId = useMemo(() => Object.fromEntries(lista.map(p => [p.id, p])), [lista])
@@ -303,6 +331,48 @@ export default function NovoPedidoForm({ produtos, clientes, encomendas, onSaved
   const mudarPreco = (key, v) => setItens(prev => prev.map(it => (it.key === key ? { ...it, precoUnit: v, precoAuto: false } : it)))
   const addAvulso = (nome, preco) => setItens(prev => [...prev, { key: novaChave(), produto: nome, produtoId: null, quantidade: 1, precoUnit: preco, avulso: true }])
 
+  const fragPedido = itens.some(it => prodPorId[it.produtoId]?.fragilidade === 'fragil') ? 'fragil' : 'robusto'
+
+  async function mudarCep(v) {
+    const dig = v.replace(/\D/g, '').slice(0, 8)
+    setCep(dig.length > 5 ? `${dig.slice(0, 5)}-${dig.slice(5)}` : dig)
+    if (dig.length !== 8) { setLocal(null); setCota(null); return }
+    setCota({ estado: 'calc' })
+    try {
+      const l = await buscarCep(dig)
+      setLocal(l)
+      // endereço vazio: já preenche rua, bairro e cidade (falta número/complemento)
+      setForm(f => (f.endereco.trim() ? f : { ...f, endereco: [l.rua, l.bairro, l.cidade].filter(Boolean).join(', ') }))
+    } catch (e) { setLocal(null); setCota({ estado: 'erro', msg: e.message }) }
+  }
+
+  // cota de novo quando muda lugar, data, período ou fragilidade dos itens
+  useEffect(() => {
+    if (!local || form.tipoEntrega !== 'Entrega' || !user?.id) return
+    let vivo = true
+    setCota({ estado: 'calc' })
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch('/api/frete-dias', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId: user.id, lat: local.lat, lng: local.lng, frag: fragPedido, total: 0, dono: true, ...(form.dataEntrega ? { datas: [form.dataEntrega] } : {}) }),
+        })
+        const j = await r.json().catch(() => ({}))
+        if (!vivo) return
+        if (!r.ok) { setCota({ estado: 'erro', msg: j.error || 'Não deu pra calcular o frete' }); return }
+        if (j.fora) { setCota({ estado: 'fora', distKm: j.distKm, raioKm: j.raioKm }); return }
+        const dia = (j.dias || []).find(d => d.date === form.dataEntrega) || (j.dias || [])[0]
+        if (!dia) { setCota({ estado: 'erro', msg: 'Sem cotação pra esse dia' }); return }
+        const per = (dia.periodos || []).find(x => x.periodo === form.periodo)
+        const preco = per ? per.preco : dia.preco
+        const nRota = per ? per.pedidos : dia.pedidos
+        setCota({ estado: 'ok', preco, solo: j.precoSolo, rota: nRota, compartilhado: per ? per.compartilhado : dia.compartilhado, dia: dia.date, periodo: per?.periodo || null, veiculo: dia.veiculo })
+        if (!freteManual.current) setForm(f => ({ ...f, frete: fmtR(preco).replace('.', '') }))
+      } catch { if (vivo) setCota({ estado: 'erro', msg: 'Não deu pra calcular o frete' }) }
+    }, 400)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [local, form.dataEntrega, form.periodo, form.tipoEntrega, fragPedido, user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const freteNum = form.tipoEntrega === 'Entrega' ? num(form.frete) : 0
   const subtotal = itens.reduce((s, it) => s + num(it.precoUnit) * (parseFloat(it.quantidade) || 0), 0)
   const total = subtotal + freteNum
@@ -330,6 +400,7 @@ export default function NovoPedidoForm({ produtos, clientes, encomendas, onSaved
         ...form, cliente,
         frete: entrega ? num(form.frete) : 0,
         endereco: entrega ? form.endereco.trim() : '',
+        ...(entrega && local ? { lat: local.lat, lng: local.lng, frag: fragPedido } : {}),
         sinal: form.pgto === 'Pago' ? 0 : num(form.sinal),
         status: feita ? 'Entregue' : 'Pendente',
         periodo: feita ? null : (form.periodo || null),
@@ -418,13 +489,34 @@ export default function NovoPedidoForm({ produtos, clientes, encomendas, onSaved
         )}
         {form.tipoEntrega === 'Entrega' && (
           <div style={{ marginTop: 10 }}>
+            <input className="field-input" placeholder="CEP (calcula o frete)" inputMode="numeric" autoComplete="postal-code" aria-label="CEP"
+              value={cep} onChange={e => mudarCep(e.target.value)} style={{ maxWidth: 200 }} />
             <input className="field-input" placeholder="Endereço: rua, número, complemento, bairro" autoComplete="street-address"
               value={form.endereco} onChange={e => set('endereco', e.target.value)} />
+            {cota && (
+              <div className="np-dica" style={{ marginTop: -4, marginBottom: 8, color: cota.estado === 'erro' || cota.estado === 'fora' ? '#f87171' : undefined }}>
+                {cota.estado === 'calc' && 'Calculando frete…'}
+                {cota.estado === 'erro' && cota.msg}
+                {cota.estado === 'fora' && `Fora do raio de entrega (${cota.distKm} km; o limite é ${cota.raioKm} km). Dá pra cobrar o frete na mão.`}
+                {cota.estado === 'ok' && (
+                  <>
+                    🛵 Lalamove: <b>R$ {fmtR(cota.preco)}</b>
+                    {cota.compartilhado ? ` · dividindo a rota com ${cota.rota} ${cota.rota === 1 ? 'pedido' : 'pedidos'}` : ''}
+                    {cota.solo && cota.solo > cota.preco ? ` (sozinho R$ ${fmtR(cota.solo)})` : ''}
+                    {cota.veiculo === 'CAR' ? ' · carro' : cota.veiculo ? ' · moto' : ''}
+                    {local?.rua && !/\d/.test(form.endereco) && ' · falta o número no endereço'}
+                    {!form.dataEntrega && ` · ${cota.dia.split('-').reverse().slice(0, 2).join('/')}, escolha a data pra cotar o dia certo`}
+                    {form.dataEntrega && !form.periodo && ' · escolha o período pra ver a rota do horário'}
+                    {freteManual.current && num(form.frete) !== cota.preco && <> · <button type="button" className="pd-link" onClick={() => { freteManual.current = false; set('frete', fmtR(cota.preco).replace('.', '')) }}>usar esse valor</button></>}
+                  </>
+                )}
+              </div>
+            )}
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span style={{ flex: 1, fontSize: 13, color: 'var(--text-secondary)' }}>Frete cobrado</span>
               <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>R$</span>
               <input className="field-input" style={{ width: 96, marginBottom: 0, textAlign: 'right' }} inputMode="decimal" placeholder="0,00"
-                value={form.frete} onChange={e => set('frete', e.target.value)} />
+                value={form.frete} onChange={e => { freteManual.current = true; set('frete', e.target.value) }} />
             </div>
           </div>
         )}

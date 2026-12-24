@@ -1083,6 +1083,9 @@ export async function savePedido(pedido, itens) {
     tipo_entrega: pedido.tipoEntrega || 'Retirada',
     frete,
     ...(pedido.periodo ? { periodo: pedido.periodo } : {}),
+    // coordenadas do CEP (frete calculado no pedido manual): o despacho da Lalamove precisa delas
+    ...(pedido.tipoEntrega === 'Entrega' && pedido.lat != null && pedido.lng != null
+      ? { entrega_lat: pedido.lat, entrega_lng: pedido.lng, entrega_frag: pedido.frag || 'robusto' } : {}),
   }
 
   // Graceful fallback if migration15 not yet run
