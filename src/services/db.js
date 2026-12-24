@@ -2784,7 +2784,7 @@ export async function getEnvios() {
   if (error) throw error
   return (data || []).map(e => ({
     id: e.id, dataEntrega: e.data_entrega, periodo: e.periodo || null, veiculo: e.veiculo, status: e.status,
-    orderId: e.order_id, shareLink: e.share_link, precoTotal: e.price_total || 0,
+    orderId: e.order_id, shareLink: e.share_link, precoTotal: e.price_total || 0, gorjeta: Number(e.gorjeta) || 0,
     driverNome: e.driver_nome, driverPhone: e.driver_phone, driverPlate: e.driver_plate,
     pedidos: (e.encomendas || []).map(p => ({
       id: p.id, cliente: p.cliente, contato: p.contato || '', canal: p.canal || '', endereco: p.endereco || '',
@@ -2887,6 +2887,14 @@ export async function atualizarEnvio(envioId, fields) {
 }
 
 // Cancela o envio na Lalamove e devolve os pedidos pra "A organizar".
+// Gorjeta (taxa de prioridade) enquanto procura motorista
+export async function gorjetaEnvio(envioId, valor) {
+  const r = await fetch('/api/lalamove-gorjeta', { method: 'POST', headers: await headersComLogin(), body: JSON.stringify({ envioId, valor }) })
+  const j = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(j.error || 'Não deu pra mandar a gorjeta')
+  return j
+}
+
 export async function cancelarEnvio(userId, envioId) {
   const r = await fetch('/api/lalamove-cancel', {
     method: 'POST', headers: await headersComLogin(),

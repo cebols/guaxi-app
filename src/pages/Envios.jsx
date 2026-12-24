@@ -5,7 +5,7 @@ import { useToast } from '../hooks/useToast'
 import { useAuth } from '../contexts/AuthContext'
 import {
   getPedidosParaAgrupar, getEnvios, gerarEnvios, desfazerEnvio,
-  despacharEnvio, atualizarStatusEnvio, atualizarEnvio, cancelarEnvio, cotarEnvio,
+  despacharEnvio, atualizarStatusEnvio, atualizarEnvio, cancelarEnvio, cotarEnvio, gorjetaEnvio,
   getContatosAtendimento, acharContato, janelaAberta, enviarWhatsApp,
 } from '../services/db'
 
@@ -264,6 +264,13 @@ export default function Envios() {
               acoes={<>
                 {e.shareLink && <button onClick={() => setMapaAberto(mapaAberto === e.id ? null : e.id)} style={btn(mapaAberto === e.id ? '#22b886' : '#1f3b33', mapaAberto === e.id ? '#000' : '#9ff0cf')}>🗺️ {mapaAberto === e.id ? 'Fechar mapa' : 'Mapa'}</button>}
                 <button onClick={() => run('s' + e.id, () => atualizarStatusEnvio(user.id, e.id), (r) => `Status: ${STATUS[r.status]?.nome || r.status}`)} disabled={busy === 's' + e.id} style={btn('#262626', '#ccc')}>{busy === 's' + e.id ? '…' : '🔄 Atualizar'}</button>
+                {e.status === 'ASSIGNING_DRIVER' && e.orderId && (
+                  <button onClick={() => {
+                    const v = window.prompt(`Gorjeta pro motorista (R$)${e.gorjeta ? ` — já tem ${fmtR(e.gorjeta)}` : ''}\nO pedido ganha destaque e sai mais rápido. Sai da sua carteira Lalamove.`, '5')
+                    const n = parseFloat(String(v || '').replace(',', '.'))
+                    if (n > 0) run('g' + e.id, () => gorjetaEnvio(e.id, n), (r) => `Gorjeta de ${fmtR(n)} enviada${r.sandbox ? ' (teste)' : ''} · total ${fmtR(r.gorjeta)}`)
+                  }} disabled={busy === 'g' + e.id} style={btn('#3a2f12', '#f5b544')}>{busy === 'g' + e.id ? '…' : `💰 Gorjeta${e.gorjeta ? ` (${fmtR(e.gorjeta)})` : ''}`}</button>
+                )}
                 <button onClick={() => { if (confirm('Cancelar este envio? Os pedidos voltam para "A organizar".')) run('c' + e.id, () => cancelarEnvio(user.id, e.id), (r) => `Cancelado (${r.lalamoveCancel})`) }} disabled={busy === 'c' + e.id} style={btn('transparent', '#f87171')}>{busy === 'c' + e.id ? '…' : 'Cancelar'}</button>
               </>} />
           ))}
