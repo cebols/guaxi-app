@@ -104,7 +104,7 @@ export default async function handler(req, res) {
       fNovo = Math.round(fNovo * 100) / 100
       const diff = Math.round((fAntigo - fNovo) * 100) / 100
       // o total do pedido acompanha o frete novo (o que ficou mais barato sai do total)
-      await sb.from('encomendas').update({ frete: fNovo, ...(diff > 0 ? { valor: Math.max(0, (Number(pedidos[i].valor) || 0) - diff) } : {}) }).eq('id', pedidos[i].id)
+      await sb.from('encomendas').update({ frete: fNovo, ...(diff > 0 ? { valor: Math.max(0, Math.round(((Number(pedidos[i].valor) || 0) - diff) * 100) / 100) } : {}) }).eq('id', pedidos[i].id)
       ajustes.push({ id: pedidos[i].id, cliente: pedidos[i].cliente, antes: fAntigo, depois: fNovo })
     }
 
