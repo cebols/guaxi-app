@@ -114,6 +114,16 @@ export function getCustoEmbalagemEncomenda(cfg, embalagens) {
   return avgEmbCusto(cfg, embalagens, 'embalagemEncomendaIds')
 }
 
+// Margem que vale pro produto: a dele (se tiver) → a padrão do tipo de produto → a global
+export function margemDoProduto(cfg, prod) {
+  const c = cfg || getConfig()
+  if (prod?.margemAlvo != null && prod.margemAlvo !== '') return { pct: parseFloat(prod.margemAlvo), origem: 'produto' }
+  const cat = String(prod?.categoria || '').trim()
+  const m = cat && c.margensCategoria ? Object.entries(c.margensCategoria).find(([k]) => k.toLowerCase() === cat.toLowerCase()) : null
+  if (m && m[1] !== '' && m[1] != null) return { pct: parseFloat(m[1]), origem: 'categoria', categoria: m[0] }
+  return { pct: parseFloat(c.margem) || 0, origem: 'global' }
+}
+
 export function calcPrecos(custoTotal, cfg, custoSacola = 0, marginOverride = null) {
   const c = cfg || getConfig()
   if (!custoTotal || custoTotal <= 0) return { base: 0, p99: 0, pIfood: 0, rateio: 0, custoAjustado: 0 }

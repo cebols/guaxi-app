@@ -6,7 +6,7 @@ import { useData } from '../hooks/useData'
 import { useToast } from '../hooks/useToast'
 import { useAuth } from '../contexts/AuthContext'
 import { ItemThumb } from '../components/ItemThumb'
-import { getConfig, calcPrecos, getCustoSacolaDelivery } from '../hooks/useConfig'
+import { getConfig, calcPrecos, getCustoSacolaDelivery, margemDoProduto } from '../hooks/useConfig'
 import {
   getProdutos, saveProduto, deleteProduto,
   getReceitas, getEmbalagens, getInsumos, updateProdutosAtivo,
@@ -118,7 +118,7 @@ function Switch({ on }) {
   )
 }
 
-const FORM_EMPTY = { nome: '', tipo: 'produto', fragilidade: 'robusto', secao: '', descricao: '', custoDireto: '', fornecedor: '', whatsapp: '', linkCompra: '', precoDireta: '', preco99: '', precoIfood: '', estoqueAtual: '', estoqueMin: '', fornada: '', margemAlvo: null, imagemUrl: '', midias: [], ativo: false }
+const FORM_EMPTY = { nome: '', tipo: 'produto', fragilidade: 'robusto', secao: '', descricao: '', custoDireto: '', fornecedor: '', whatsapp: '', linkCompra: '', precoDireta: '', preco99: '', precoIfood: '', estoqueAtual: '', estoqueMin: '', fornada: '', margemAlvo: null, categoria: '', imagemUrl: '', midias: [], ativo: false }
 
 function ProdutoForm({ item, receitas, embalagens, produtos, insumos, fornecedoresList, onSave, onDelete, onDuplicar, onClose, hasPrev, hasNext, onPrev, onNext, navLabel }) {
   const [form, setForm] = useState(item
@@ -139,6 +139,7 @@ function ProdutoForm({ item, receitas, embalagens, produtos, insumos, fornecedor
         estoqueMin:  item.estoqueMin  ?? '',
         fornada:     item.fornada     ?? '',
         margemAlvo:  item.margemAlvo ?? null,
+        categoria:   item.categoria   || '',
         imagemUrl:   item.imagemUrl   || '',
         midias:      Array.isArray(item.midias) ? item.midias : (item.imagemUrl ? [{ tipo: 'imagem', url: item.imagemUrl }] : []),
         ativo:       item.ativo ?? true,
@@ -295,9 +296,10 @@ function ProdutoForm({ item, receitas, embalagens, produtos, insumos, fornecedor
 
   const cfg         = getConfig()
   const sacolaDelivery = getCustoSacolaDelivery(cfg, embalagens || [])
-  const precos      = calcPrecos(custoTotal, cfg, sacolaDelivery, form.margemAlvo)
-  const margemGlobal = cfg.margem || 0
-  const margemEfetiva = form.margemAlvo != null && form.margemAlvo !== '' ? parseFloat(form.margemAlvo) : margemGlobal
+  // margem: a do produto → a padrão do tipo (Configurações › Custos) → a global
+  const margemInfo  = margemDoProduto(cfg, form)
+  const margemEfetiva = margemInfo.pct
+  const precos      = calcPrecos(custoTotal, cfg, sacolaDelivery, margemEfetiva)
   // custo total ajustado p/ cálculo de lucro real por canal (inclui rateio + fator desperdício)
   const custoComRateio = (precos.custoAjustado || custoTotal) + (precos.rateio || 0)
 
@@ -536,6 +538,27 @@ function ProdutoForm({ item, receitas, embalagens, produtos, insumos, fornecedor
               </datalist>
             </div>
 
+            {/* Tipo de produto (margem padrão por tipo) */}
+            <div style={{ marginBottom: 10 }}>
+              <div style={fieldLabel}>Tipo de produto</div>
+              <input
+                className="field-input"
+                style={{ marginBottom: 0 }}
+                list="categorias-list"
+                placeholder="ex: Tarte, Bombom, Cookie…"
+                value={form.categoria || ''}
+                onChange={e => { set('categoria', e.target.value); schedulePriceAutoSave() }}
+              />
+              <datalist id="categorias-list">
+                {[...new Set([...Object.keys(cfg.margensCategoria || {}), ...(produtos || []).map(p => p.categoria).filter(Boolean)])].map(c => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+              <div style={{ fontSize: 11, color: 'var(--text-tertiary)', marginTop: 4 }}>
+                {margemInfo.origem === 'categoria' ? `Margem padrão de ${margemInfo.categoria}: ${margemEfetiva}% (Configurações › Custos)` : 'A margem padrão de cada tipo fica em Configurações › Custos'}
+              </div>
+            </div>
+
             {/* Tipo segmented */}
             <div style={{ marginBottom: 10 }}>
               <div style={fieldLabel}>Tipo</div>
@@ -743,11 +766,11 @@ function ProdutoForm({ item, receitas, embalagens, produtos, insumos, fornecedor
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
                   <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>Margem-alvo</span>
                   <span style={{ fontSize: 11, color: 'var(--teal)', fontWeight: 700 }}>
-                    {margemEfetiva}%{form.margemAlvo == null ? ' (global)' : ''}
+                    {margemEfetiva}%{margemInfo.origem === 'categoria' ? ` (padrão ${margemInfo.categoria})` : margemInfo.origem === 'global' ? ' (global)' : ''}
                   </span>
                 </div>
                 <div style={{ display: 'flex', background: 'var(--bg-secondary)', borderRadius: 9, padding: 3, gap: 2 }}>
-                  {[{ v: null, lab: 'Global' }, { v: 50 }, { v: 55 }, { v: 60 }, { v: 65 }, { v: 70 }].map(({ v, lab }) => {
+                  {[{ v: null, lab: 'Padrão' }, { v: 50 }, { v: 55 }, { v: 60 }, { v: 65 }, { v: 70 }].map(({ v, lab }) => {
                     const active = form.margemAlvo == null ? v == null : parseFloat(form.margemAlvo) === v
                     return (
                       <div key={lab || v} onClick={() => { set('margemAlvo', v); schedulePriceAutoSave() }} style={{

@@ -566,7 +566,8 @@ ALTER TABLE produtos ALTER COLUMN ativo SET DEFAULT false;
 ALTER TABLE produtos ADD COLUMN IF NOT EXISTS fornada      integer;               -- unidades por produção
 ALTER TABLE produtos ADD COLUMN IF NOT EXISTS prontidao    jsonb;                 -- fluxo do Prontidão
 ALTER TABLE produtos ADD COLUMN IF NOT EXISTS midias       jsonb;                 -- [{ tipo: 'imagem'|'video', url, poster? }]
-ALTER TABLE produtos ADD COLUMN IF NOT EXISTS ordem        int;                   -- posição na seção do cardápio
+ALTER TABLE produtos ADD COLUMN IF NOT EXISTS ordem        int;
+ALTER TABLE produtos ADD COLUMN IF NOT EXISTS categoria    text;                  -- tipo de produto (margem padrão em Configurações › Custos)                   -- posição na seção do cardápio
 
 ALTER TABLE produto_receitas   ADD COLUMN IF NOT EXISTS user_id uuid default auth.uid() references auth.users(id) on delete cascade;
 ALTER TABLE produto_embalagens ADD COLUMN IF NOT EXISTS user_id uuid default auth.uid() references auth.users(id) on delete cascade;

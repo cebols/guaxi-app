@@ -353,6 +353,8 @@ function AbaCustos({ cfg, setCfg, embalagens, fin, show }) {
           <div className="cf-dim">Preço sugerido = (custo do doce + desperdício + {fmtR(rateio)} de custo fixo) com {num(f.margem)}% de margem.</div>
         </section>
 
+        <MargensCategoria show={show} margemGlobal={num(f.margem)} />
+
         <section className="cf-card" aria-label="Taxas do cartão">
           <h2>Taxas do cartão (Tap to Pay)</h2>
           <div className="cf-tres">
@@ -448,6 +450,36 @@ async function geocodeCep(cep) {
     if (nd?.[0]) return { lat: parseFloat(nd[0].lat), lng: parseFloat(nd[0].lon) }
   } catch { /* sem rede */ }
   return null
+}
+
+// Margem padrão por tipo de produto (ex.: Tarte 88%) — salva na hora
+function MargensCategoria({ show, margemGlobal }) {
+  const [linhas, setLinhas] = useState(() => Object.entries(getConfig().margensCategoria || {}).map(([tipo, pct]) => ({ tipo, pct: String(pct) })))
+  const [salvo, setSalvo] = useState(null)
+  useEffect(() => {
+    loadUserConfig().then(c => { const l = Object.entries(c?.margensCategoria || {}).map(([tipo, pct]) => ({ tipo, pct: String(pct) })); setLinhas(l); setSalvo(JSON.stringify(l)) }).catch(() => setSalvo('[]'))
+  }, [])
+  const sujo = salvo != null && JSON.stringify(linhas) !== salvo
+  async function salvar() {
+    const obj = Object.fromEntries(linhas.filter(l => l.tipo.trim() && l.pct !== '').map(l => [l.tipo.trim(), Math.min(95, Math.max(0, num(l.pct)))]))
+    try { await salvarConfigParcial({ margensCategoria: obj }); const l = Object.entries(obj).map(([tipo, pct]) => ({ tipo, pct: String(pct) })); setLinhas(l); setSalvo(JSON.stringify(l)); show('Margens por tipo salvas') }
+    catch (e) { show('Erro ao salvar: ' + e.message) }
+  }
+  return (
+    <section className="cf-card" aria-label="Margem por tipo de produto">
+      <div className="cf-topo"><h2>Margem por tipo de produto</h2><button className="pd-btn vazado" onClick={() => setLinhas(l => [...l, { tipo: '', pct: '' }])}>+ Tipo</button></div>
+      {!linhas.length && <div className="cf-hint">Nenhum tipo. Todos os produtos usam a margem global ({margemGlobal}%).</div>}
+      {linhas.map((l, i) => (
+        <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <input className="pd-input" value={l.tipo} placeholder="ex.: Tarte" aria-label="Tipo de produto" onChange={e => setLinhas(x => x.map((y, j) => j === i ? { ...y, tipo: e.target.value } : y))} style={{ flex: 1, minWidth: 0 }} />
+          <span className="cf-campo-num"><input inputMode="decimal" value={l.pct} aria-label="Margem" onChange={e => setLinhas(x => x.map((y, j) => j === i ? { ...y, pct: e.target.value } : y))} /><i>%</i></span>
+          <button className="cf-x" aria-label="Tirar tipo" onClick={() => setLinhas(x => x.filter((_, j) => j !== i))}>×</button>
+        </div>
+      ))}
+      <div className="cf-dim">No produto, escolha o "Tipo de produto": ele usa essa margem no preço sugerido. Produto com margem própria usa a dele; sem tipo, a global ({margemGlobal}%).</div>
+      {sujo && <div style={{ display: 'flex', gap: 8 }}><button className="pd-btn vazado" onClick={() => setLinhas(JSON.parse(salvo))}>Desfazer</button><button className="pd-btn verde" onClick={salvar}>Salvar margens</button></div>}
+    </section>
+  )
 }
 
 // "Seu pedido é hoje": aviso automático de manhã pelo WhatsApp da Guaxí (salva na hora)

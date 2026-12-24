@@ -443,6 +443,7 @@ export async function getProdutos() {
       midias:       Array.isArray(r.midias) ? r.midias : null,
       ordem:        r.ordem ?? null,
       margemAlvo:   r.margem_alvo ?? r.composicao?.margemAlvo ?? null,
+      categoria:    r.categoria || '',
       imagemUrl:   r.imagem_url || null,
       receitas:    (r.composicao?.receitas    || []),
       embalagens:  (r.composicao?.embalagens  || []),
@@ -475,6 +476,7 @@ export async function getProdutos() {
     midias:       Array.isArray(r.midias) ? r.midias : null,
     ordem:        r.ordem ?? null,
     margemAlvo:   r.margem_alvo ?? r.composicao?.margemAlvo ?? null,
+    categoria:    r.categoria || '',
     imagemUrl:   r.imagem_url || null,
     componentes: (r.composicao?.componentes || []),
     receitas: (r.produto_receitas || []).map(pr => {
@@ -546,13 +548,14 @@ export async function saveProduto(prod, receitaItems = [], embalagemItems = []) 
     imagem_url:     prod.imagemUrl ?? undefined,
     descricao:      prod.descricao ?? undefined,
     secao:          prod.secao     ?? undefined,
+    categoria:      prod.categoria === undefined ? undefined : (String(prod.categoria || '').trim() || null),
     ativo:          prod.ativo === undefined ? undefined : !!prod.ativo,
     fornada:        prod.fornada === undefined ? undefined : (parseInt(prod.fornada) > 0 ? parseInt(prod.fornada) : null),
     midias:         Array.isArray(prod.midias) ? prod.midias : undefined,
   }
 
   const saved = await upsert('produtos', row, prod.id || null,
-    ['preco_direta', 'preco_99', 'preco_ifood', 'custo_direto', 'tipo', 'fragilidade', 'fornecedor', 'whatsapp', 'link_compra', 'estoque_min', 'estoque_atual', 'margem_alvo', 'imagem_url', 'ativo', 'fornada', 'midias'])
+    ['preco_direta', 'preco_99', 'preco_ifood', 'custo_direto', 'tipo', 'fragilidade', 'fornecedor', 'whatsapp', 'link_compra', 'estoque_min', 'estoque_atual', 'margem_alvo', 'imagem_url', 'ativo', 'fornada', 'midias', 'categoria'])
   const prodId = prod.id || saved.id
 
   // Always save composicao JSON as backup (works even without junction tables)
