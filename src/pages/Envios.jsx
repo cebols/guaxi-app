@@ -195,14 +195,14 @@ export default function Envios() {
     setDisp({ envio: e, quotes: null, loading: true, sel: e.veiculo })
     try {
       const j = await cotarEnvio(user.id, e.id)
-      setDisp(d => (d && d.envio.id === e.id) ? { ...d, quotes: j.quotes, loading: false, sandbox: j.sandbox } : d)
+      setDisp(d => (d && d.envio.id === e.id) ? { ...d, quotes: j.quotes, extrasDisp: j.extras || {}, extrasSel: [], loading: false, sandbox: j.sandbox } : d)
     } catch (err) { show('Erro ao cotar: ' + err.message); setDisp(null) }
   }
   const confirmarDespacho = async () => {
     const { envio, sel } = disp
     setDisp(d => ({ ...d, confirming: true }))
     try {
-      if (sel !== envio.veiculo) await atualizarEnvio(envio.id, { veiculo: sel })
+      await atualizarEnvio(envio.id, { ...(sel !== envio.veiculo ? { veiculo: sel } : {}), extras: (disp.extrasSel || []).length ? disp.extrasSel : null })
       const r = await despacharEnvio(user.id, envio.id)
       const dev = (r.devolucoes || []).filter(d => d.ok || d.simulado)
       const devTxt = dev.length ? ` · ${r.sandbox ? 'devolveria' : 'devolvido'} ${fmtR(dev.reduce((t, d) => t + d.valor, 0))} de frete no Pix (${dev.length} ${dev.length === 1 ? 'pedido' : 'pedidos'})` : ''
@@ -210,6 +210,19 @@ export default function Envios() {
       show((r.sandbox ? `Despacho de teste feito (custo simulado ${fmtR(r.custo)})` : `Motorista chamado! Custo ${fmtR(r.custo)}`) + devTxt + (falhou.length ? ` · ${falhou.length} devolução não foi: veja no pedido` : ''))
       setDisp(null); reload()
     } catch (err) { show('Erro: ' + err.message); setDisp(d => d ? { ...d, confirming: false } : d) }
+  }
+  // Opção extra (ex.: prioridade): cota de novo o veículo escolhido com ela
+  const trocarExtra = async (nome) => {
+    const atual = disp.extrasSel || []
+    const novo = atual.includes(nome) ? atual.filter(x => x !== nome) : [...atual, nome]
+    const { envio, sel } = disp
+    setDisp(d => ({ ...d, extrasSel: novo, cotandoExtra: true }))
+    try {
+      const j = await cotarEnvio(user.id, envio.id, sel, novo)
+      const q = (j.quotes || [])[0]
+      setDisp(d => d ? { ...d, cotandoExtra: false, quotes: d.quotes.map(x => x.veiculo === sel ? { ...x, ...q } : x) } : d)
+      if (q?.erro) show('A Lalamove recusou essa opção: ' + q.erro)
+    } catch (err) { show('Erro ao cotar: ' + err.message); setDisp(d => d ? { ...d, cotandoExtra: false, extrasSel: atual } : d) }
   }
   const selQuote = disp?.quotes?.find(q => q.veiculo === disp.sel)
   const minTotal = disp?.quotes ? Math.min(...disp.quotes.filter(q => q.total != null).map(q => q.total)) : null
@@ -331,13 +344,29 @@ export default function Envios() {
                   const sel = disp.sel === q.veiculo
                   const cheapest = ok && q.total === minTotal
                   return (
-                    <div key={q.veiculo} onClick={() => ok && setDisp(d => ({ ...d, sel: q.veiculo }))}
+                    <div key={q.veiculo} onClick={() => ok && setDisp(d => ({ ...d, sel: q.veiculo, extrasSel: d.sel === q.veiculo ? d.extrasSel : [] }))}
                       style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '11px 13px', borderRadius: 10, cursor: ok ? 'pointer' : 'not-allowed', opacity: ok ? 1 : 0.45, background: sel ? 'rgba(34,184,134,.12)' : '#222', border: `1.5px solid ${sel ? '#22b886' : '#2f2f2f'}` }}>
                       <span style={{ fontWeight: 600, fontSize: 13 }}>{VEIC_LABEL[q.veiculo] || q.veiculo}{cheapest && <span style={{ marginLeft: 6, fontSize: 9.5, fontWeight: 800, color: '#000', background: '#22b886', padding: '1px 6px', borderRadius: 6 }}>+ barato</span>}</span>
                       <span style={{ fontWeight: 700, color: ok ? (sel ? '#22b886' : '#e8e8e8') : '#f87171' }}>{ok ? fmtR(q.total) : (q.erro || 'indisponível')}</span>
                     </div>
                   )
                 })}
+              </div>
+            )}
+
+            {disp.quotes && (disp.extrasDisp?.[disp.sel] || []).length > 0 && (
+              <div style={{ marginTop: 12 }}>
+                <div style={{ fontSize: 11.5, fontWeight: 700, color: '#888', textTransform: 'uppercase', letterSpacing: '.05em', marginBottom: 6 }}>Opções extras da Lalamove</div>
+                {(disp.extrasDisp[disp.sel] || []).map(x => {
+                  const on = (disp.extrasSel || []).includes(x.nome)
+                  return (
+                    <label key={x.nome} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '7px 2px', fontSize: 13, color: '#ddd', cursor: disp.cotandoExtra ? 'wait' : 'pointer' }}>
+                      <input type="checkbox" checked={on} disabled={disp.cotandoExtra || disp.confirming} onChange={() => trocarExtra(x.nome)} style={{ marginTop: 2 }} />
+                      <span>{x.descricao}</span>
+                    </label>
+                  )
+                })}
+                {disp.cotandoExtra && <div style={{ fontSize: 12, color: '#888' }}>Cotando com a opção…</div>}
               </div>
             )}
 

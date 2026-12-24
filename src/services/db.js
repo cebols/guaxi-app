@@ -2870,10 +2870,10 @@ export async function atualizarStatusEnvio(userId, envioId) {
 }
 
 // Cota o envio em todas as categorias de veículo (pro modal de despacho).
-export async function cotarEnvio(userId, envioId) {
+export async function cotarEnvio(userId, envioId, veiculo, extras) {
   const r = await fetch('/api/lalamove-quotes', {
     method: 'POST', headers: await headersComLogin(),
-    body: JSON.stringify({ envioId }),
+    body: JSON.stringify({ envioId, ...(veiculo ? { veiculo, extras: extras || [] } : {}) }),
   })
   const j = await r.json()
   if (!r.ok) throw new Error(j.error || 'Falha ao cotar')

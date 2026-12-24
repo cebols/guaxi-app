@@ -593,7 +593,8 @@ ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS rastreio_enviado_em timestamptz;
 ALTER TABLE envios ADD COLUMN IF NOT EXISTS periodo text;
 -- Lalamove: o envio saiu em modo teste (sandbox) ou valendo — status e cancelamento seguem o mesmo
 ALTER TABLE envios ADD COLUMN IF NOT EXISTS sandbox boolean;
-ALTER TABLE envios ADD COLUMN IF NOT EXISTS gorjeta numeric NOT NULL DEFAULT 0;   -- taxa de prioridade paga na Lalamove (somada)
+ALTER TABLE envios ADD COLUMN IF NOT EXISTS gorjeta numeric NOT NULL DEFAULT 0;
+ALTER TABLE envios ADD COLUMN IF NOT EXISTS extras jsonb;   -- opções extras da Lalamove escolhidas no despacho (specialRequests)   -- taxa de prioridade paga na Lalamove (somada)
 -- Segredo do aparelho do cliente (cardápio): com ele o cliente vê os próprios pedidos sem login
 ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS chave_cliente text;
 CREATE INDEX IF NOT EXISTS encomendas_chave_cliente ON encomendas(chave_cliente) WHERE chave_cliente IS NOT NULL;

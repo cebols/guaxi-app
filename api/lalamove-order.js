@@ -55,7 +55,7 @@ export default async function handler(req, res) {
 
     // 1) Cotação
     const q = await lalamove('POST', '/v3/quotations', {
-      data: { serviceType: envio.veiculo || 'CAR', language: 'pt_BR', stops },
+      data: { serviceType: envio.veiculo || 'CAR', ...(Array.isArray(envio.extras) && envio.extras.length ? { specialRequests: envio.extras } : {}), language: 'pt_BR', stops },
     }, { sandbox: SANDBOX })
     if (!q.ok) { res.status(q.status).json({ error: q.json?.errors?.[0]?.message || 'Falha na cotação' }); return }
     const qd = q.json.data

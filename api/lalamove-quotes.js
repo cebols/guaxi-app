@@ -21,6 +21,9 @@ export default async function handler(req, res) {
     if (!user) { res.status(401).json({ error: 'Sessão expirada — entre de novo no app' }); return }
     const userId = user.id
     const { envioId } = req.body || {}
+    // opções extras da Lalamove (ex.: prioridade) escolhidas pra cotar um veículo
+    const extrasPedidas = Array.isArray(req.body?.extras) ? req.body.extras.filter(x => typeof x === 'string').slice(0, 5) : []
+    const soVeiculo = CATEGORIAS.includes(req.body?.veiculo) ? req.body.veiculo : null
     if (!envioId) { res.status(400).json({ error: 'envioId obrigatório' }); return }
     const { data: envio } = await sb.from('envios').select('id, user_id').eq('id', envioId).eq('user_id', userId).single()
     if (!envio) { res.status(404).json({ error: 'Envio não encontrado' }); return }
@@ -41,9 +44,23 @@ export default async function handler(req, res) {
       ...pedidos.map(p => stopOf(p.entrega_lat, p.entrega_lng, p.endereco || 'Cliente')),
     ]
 
+    // Opções extras por veículo (specialRequests da cidade da loja): o que a Lalamove oferece aqui
+    const extras = {}
+    try {
+      const c = await lalamove('GET', '/v3/cities', null, { sandbox: SANDBOX })
+      const cidades = c.json?.data || []
+      const cidade = cidades.find(x => /rio de janeiro/i.test(x.name || '') || /RIO/.test(x.locode || '')) || cidades[0]
+      for (const s of (cidade?.services || [])) {
+        const k = s.key
+        const lista = (s.specialRequests || []).map(r => ({ nome: r.name, descricao: r.description || r.name, max: r.max_selection ?? r.maxSelection ?? null, grupo: r.parent_type ?? r.parentType ?? null }))
+        if (lista.length) extras[k] = lista
+      }
+    } catch { /* sem a lista: segue sem extras */ }
+
     const quotes = []
-    for (const veiculo of CATEGORIAS) {
-      const r = await lalamove('POST', '/v3/quotations', { data: { serviceType: veiculo, language: 'pt_BR', stops } }, { sandbox: SANDBOX })
+    for (const veiculo of (soVeiculo ? [soVeiculo] : CATEGORIAS)) {
+      const comExtras = soVeiculo && extrasPedidas.length ? { specialRequests: extrasPedidas } : {}
+      const r = await lalamove('POST', '/v3/quotations', { data: { serviceType: veiculo, ...comExtras, language: 'pt_BR', stops } }, { sandbox: SANDBOX })
       if (r.ok) {
         const pb = r.json.data?.priceBreakdown
         quotes.push({ veiculo, total: Number(pb?.total), currency: pb?.currency, distancia: Number(r.json.data?.distance?.value) || null })
@@ -52,7 +69,7 @@ export default async function handler(req, res) {
       }
     }
 
-    res.status(200).json({ paradas: pedidos.length, quotes, sandbox: SANDBOX })
+    res.status(200).json({ paradas: pedidos.length, quotes, extras, sandbox: SANDBOX })
   } catch (e) {
     res.status(500).json({ error: e.message })
   }
