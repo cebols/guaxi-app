@@ -1031,6 +1031,8 @@ export async function getEncomendas() {
     frete: r.frete || 0,
     estoqueBaixado: r.estoque_baixado ?? false,
     periodo: r.periodo || null,
+    entregaLat: r.entrega_lat ?? null,
+    entregaLng: r.entrega_lng ?? null,
     rastreioAuto: r.rastreio_auto ?? true,
     rastreioEnviadoEm: r.rastreio_enviado_em || null,
     aguardaPixAte: r.aguarda_pix_ate || null,

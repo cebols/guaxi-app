@@ -6,7 +6,7 @@ import { getConfig } from '../hooks/useConfig'
 import { useAuth } from '../contexts/AuthContext'
 
 // CEP → endereço + coordenadas (BrasilAPI; sem coordenada, acha pelo bairro no OpenStreetMap)
-async function buscarCep(cep) {
+export async function buscarCep(cep) {
   const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${cep}`)
   if (!r.ok) throw new Error('CEP não encontrado')
   const d = await r.json()

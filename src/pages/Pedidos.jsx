@@ -5,7 +5,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useData } from '../hooks/useData'
 import { useToast } from '../hooks/useToast'
 import { useAuth } from '../contexts/AuthContext'
-import NovoPedidoForm from '../components/NovoPedidoForm'
+import NovoPedidoForm, { buscarCep } from '../components/NovoPedidoForm'
 import {
   getProdutos, getEncomendas, getClientes, updateStatusEncomenda, updateEncomendaItens, deletePedido,
   reconciliarBaixasPedidos, getContatosAtendimento, acharContato, janelaAberta, enviarWhatsApp,
@@ -324,8 +324,61 @@ function DetalhePedido({ p, pix, contatos, produtos = [], msgInicial, onBack, on
     finally { setOcupado(false) }
   }
   const salvarCampos = (campos, msg) => salvar(() => atualizarPedido(p.id, campos), msg)
-  const mudarTipo = t => salvar(() => updateStatusEncomenda(p.id, p.status, p.pgto, t, num(frete), itensTotal + (t === 'Entrega' ? num(frete) : 0)), t === 'Entrega' ? 'Agora é entrega' : 'Agora é retirada')
-  const salvarFrete = () => { if (num(frete) === Number(p.frete || 0)) return; salvar(() => updateStatusEncomenda(p.id, p.status, p.pgto, p.tipoEntrega, num(frete), itensTotal + num(frete)), 'Frete salvo') }
+  // Muda tipo/frete. Pedido já pago que ficou mais caro: o que ele pagou vira sinal e falta a diferença (Pix)
+  const pagoJa = p.pgto === 'Pago' ? Number(p.valor) || 0 : Number(p.sinal) || 0
+  async function gravarTipoFrete(tipo, f) {
+    const novo = itensTotal + (tipo === 'Entrega' ? f : 0)
+    const sobe = p.pgto === 'Pago' && novo > pagoJa + 0.009
+    await updateStatusEncomenda(p.id, p.status, sobe ? 'Aguardando' : p.pgto, tipo, f, novo)
+    if (sobe) await atualizarPedido(p.id, { sinal: pagoJa })
+    return sobe ? ` · falta ${fmtR(novo - pagoJa)} (o Pix da diferença já sai na mensagem)` : ''
+  }
+  const mudarTipo = t => { setOcupado(true); gravarTipoFrete(t, num(frete)).then(async extra => { await recarregar(); avisar({ msg: (t === 'Entrega' ? 'Agora é entrega' : 'Agora é retirada') + extra }) }).catch(e => avisar({ msg: 'Erro: ' + e.message })).finally(() => setOcupado(false)) }
+  const salvarFrete = (valor) => {
+    const f = valor != null ? valor : num(frete)
+    if (f === Number(p.frete || 0)) return
+    setOcupado(true)
+    gravarTipoFrete(p.tipoEntrega, f).then(async extra => { if (valor != null) setFrete(fmtM(valor)); await recarregar(); avisar({ msg: 'Frete salvo' + extra }) }).catch(e => avisar({ msg: 'Erro: ' + e.message })).finally(() => setOcupado(false))
+  }
+
+  // CEP → coordenadas (pro despacho) + cotação da Lalamove no dia/período do pedido
+  const { user } = useAuth() || {}
+  const [cep, setCep] = useState('')
+  const [cota, setCota] = useState(null)
+  const fragPedido = (p.itens || []).some(it => produtos.find(x => x.id === it.produtoId)?.fragilidade === 'fragil') ? 'fragil' : 'robusto'
+  async function mudarCep(v) {
+    const dig = v.replace(/\D/g, '').slice(0, 8)
+    setCep(dig.length > 5 ? `${dig.slice(0, 5)}-${dig.slice(5)}` : dig)
+    if (dig.length !== 8) return
+    setCota({ estado: 'calc' })
+    try {
+      const l = await buscarCep(dig)
+      const campos = { entrega_lat: l.lat, entrega_lng: l.lng, entrega_frag: fragPedido }
+      if (!endereco.trim()) { campos.endereco = [l.rua, l.bairro, l.cidade].filter(Boolean).join(', '); setEndereco(campos.endereco) }
+      await atualizarPedido(p.id, campos)
+      await recarregar()
+    } catch (e) { setCota({ estado: 'erro', msg: e.message }) }
+  }
+  useEffect(() => {
+    setCota(null)
+    if (!entrega || p.entregaLat == null || !user?.id) return
+    let vivo = true
+    setCota({ estado: 'calc' })
+    fetch('/api/frete-dias', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: user.id, lat: Number(p.entregaLat), lng: Number(p.entregaLng), frag: fragPedido, total: 0, dono: true, ...(p.dataEntrega ? { datas: [p.dataEntrega] } : {}) }),
+    }).then(r => r.json().then(j => ({ ok: r.ok, j }))).then(({ ok, j }) => {
+      if (!vivo) return
+      if (!ok) { setCota({ estado: 'erro', msg: j.error || 'Não deu pra calcular o frete' }); return }
+      if (j.fora) { setCota({ estado: 'fora', distKm: j.distKm, raioKm: j.raioKm }); return }
+      const dia = (j.dias || []).find(d => d.date === p.dataEntrega) || (j.dias || [])[0]
+      if (!dia) { setCota({ estado: 'erro', msg: 'Sem cotação pra esse dia' }); return }
+      const per = (dia.periodos || []).find(x => x.periodo === p.periodo)
+      // conta este pedido fora da rota (ele mesmo já pode estar reservado nela)
+      setCota({ estado: 'ok', preco: per ? per.preco : dia.preco, solo: j.precoSolo, rota: per ? per.pedidos : dia.pedidos, compartilhado: per ? per.compartilhado : dia.compartilhado, veiculo: dia.veiculo })
+    }).catch(() => { if (vivo) setCota({ estado: 'erro', msg: 'Não deu pra calcular o frete' }) })
+    return () => { vivo = false }
+  }, [p.id, entrega, p.entregaLat, p.entregaLng, p.dataEntrega, p.periodo, fragPedido, user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const salvarEndereco = () => { if (endereco.trim() === (p.endereco || '')) return; salvarCampos({ endereco: endereco.trim() }, 'Endereço salvo') }
   const salvarSinal = () => { if (num(sinal) === Number(p.sinal || 0)) return; salvarCampos({ sinal: num(sinal) }, 'Sinal salvo') }
   const salvarPgto = v => salvar(async () => {
@@ -554,6 +607,28 @@ function DetalhePedido({ p, pix, contatos, produtos = [], msgInicial, onBack, on
               {!p.periodo && <div style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>Período a combinar com o cliente</div>}
               {entrega && (
                 <>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <span style={{ flex: 1, fontSize: 13, color: 'var(--text-secondary)' }}>CEP{p.entregaLat != null ? ' · localização salva ✓' : ' (calcula o frete)'}</span>
+                    <input className="pd-input" style={{ width: 120, textAlign: 'right' }} inputMode="numeric" placeholder="00000-000" aria-label="CEP"
+                      value={cep} onChange={e => mudarCep(e.target.value)} />
+                  </label>
+                  {cota && (
+                    <div style={{ fontSize: 12.5, lineHeight: 1.45, color: cota.estado === 'erro' || cota.estado === 'fora' ? '#f87171' : 'var(--text-secondary)' }}>
+                      {cota.estado === 'calc' && 'Calculando frete…'}
+                      {cota.estado === 'erro' && cota.msg}
+                      {cota.estado === 'fora' && `Fora do raio de entrega (${cota.distKm} km; o limite é ${cota.raioKm} km).`}
+                      {cota.estado === 'ok' && (
+                        <>
+                          🛵 Lalamove: <b style={{ color: 'var(--text-primary)' }}>{fmtR(cota.preco)}</b>
+                          {cota.compartilhado ? ` · dividindo a rota com ${cota.rota} ${cota.rota === 1 ? 'pedido' : 'pedidos'}` : ''}
+                          {cota.solo && cota.solo > cota.preco ? ` (sozinho ${fmtR(cota.solo)})` : ''}
+                          {cota.veiculo === 'CAR' ? ' · carro' : cota.veiculo ? ' · moto' : ''}
+                          {!p.periodo && ' · escolha o período pra ver a rota do horário'}
+                          {Math.abs(cota.preco - Number(p.frete || 0)) > 0.009 && <> · <button className="pd-link" disabled={ocupado} onClick={() => salvarFrete(cota.preco)}>usar {fmtR(cota.preco)}</button></>}
+                        </>
+                      )}
+                    </div>
+                  )}
                   <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     <span style={{ fontSize: 12, color: 'var(--text-tertiary)' }}>Endereço</span>
                     <textarea className="pd-input" rows={2} style={{ resize: 'none' }} value={endereco}
@@ -562,7 +637,7 @@ function DetalhePedido({ p, pix, contatos, produtos = [], msgInicial, onBack, on
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span style={{ flex: 1, fontSize: 13, color: 'var(--text-secondary)' }}>Frete cobrado (R$)</span>
                     <input className="pd-input" style={{ width: 100, textAlign: 'right' }} inputMode="decimal" value={frete}
-                      onChange={e => setFrete(e.target.value)} onBlur={salvarFrete} />
+                      onChange={e => setFrete(e.target.value)} onBlur={() => salvarFrete()} />
                   </label>
                   {p.envio ? (
                     <button onClick={() => (p.envio.shareLink && EM_ROTA.includes(p.envio.status) ? window.open(p.envio.shareLink, '_blank') : navigate('/envios'))}
