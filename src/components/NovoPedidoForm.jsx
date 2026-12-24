@@ -28,18 +28,20 @@ export async function buscarCep(cep) {
   const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${cep}`)
   if (!r.ok) throw new Error('CEP não encontrado')
   const d = await r.json()
-  let lat = parseFloat(d.location?.coordinates?.latitude ?? d.latitude), lng = parseFloat(d.location?.coordinates?.longitude ?? d.longitude)
-  if (!(lat && lng)) {
-    const q = [d.street, d.neighborhood, d.city, d.state, 'Brazil'].filter(Boolean).join(', ')
-    const nr = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1`)
-    const nd = await nr.json().catch(() => [])
-    if (!nd?.[0]) {
-      const q2 = [d.neighborhood, d.city, d.state, 'Brazil'].filter(Boolean).join(', ')
-      const nd2 = await (await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q2)}&format=json&limit=1`)).json().catch(() => [])
-      if (!nd2?.[0]) throw new Error('Não achei esse CEP no mapa')
-      lat = parseFloat(nd2[0].lat); lng = parseFloat(nd2[0].lon)
-    } else { lat = parseFloat(nd[0].lat); lng = parseFloat(nd[0].lon) }
+  // A coordenada do BrasilAPI muitas vezes é o centro da cidade (ex.: Barra vira Centro do Rio):
+  // acha pela rua no OpenStreetMap; sem rua, pelo bairro; só no fim usa a do BrasilAPI
+  const acha = async (partes) => {
+    const q = [...partes, d.city, d.state, 'Brazil'].filter(Boolean).join(', ')
+    const nd = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1&countrycodes=br`).then(r => r.json()).catch(() => [])
+    return nd?.[0] ? { lat: parseFloat(nd[0].lat), lng: parseFloat(nd[0].lon) } : null
   }
+  let c = (d.street && await acha([d.street, d.neighborhood])) || (d.neighborhood && await acha([d.neighborhood]))
+  if (!c) {
+    const lat = parseFloat(d.location?.coordinates?.latitude), lng = parseFloat(d.location?.coordinates?.longitude)
+    if (!(lat && lng)) throw new Error('Não achei esse CEP no mapa')
+    c = { lat, lng }
+  }
+  const { lat, lng } = c
   const r5 = x => Math.round(x * 1e5) / 1e5
   return { lat: r5(lat), lng: r5(lng), rua: d.street || '', bairro: d.neighborhood || '', cidade: d.city || '' }
 }
@@ -373,7 +375,7 @@ export default function NovoPedidoForm({ produtos, clientes, encomendas, onSaved
     const t = setTimeout(async () => {
       try {
         const r = await fetch('/api/frete-dias', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(25000),
           body: JSON.stringify({ userId: user.id, lat: local.lat, lng: local.lng, frag: fragPedido, total: 0, dono: true, ...(veiculo ? { veiculo } : {}), ...(form.dataEntrega ? { datas: [form.dataEntrega] } : {}) }),
         })
         const j = await r.json().catch(() => ({}))
@@ -524,7 +526,7 @@ export default function NovoPedidoForm({ produtos, clientes, encomendas, onSaved
                     🛵 Lalamove: <b>R$ {fmtR(cota.preco)}</b>
                     {cota.compartilhado ? ` · dividindo a rota com ${cota.rota} ${cota.rota === 1 ? 'pedido' : 'pedidos'}` : ''}
                     {cota.solo && cota.solo > cota.preco ? ` (sozinho R$ ${fmtR(cota.solo)})` : ''}
-                    {cota.veiculo === 'CAR' ? ' · carro' : cota.veiculo ? ' · moto' : ''}
+                    {cota.veiculo ? ` · ${{ LALAGO: 'moto', HATCHBACK: 'carro hatch', CAR: 'carro', VAN: 'van' }[cota.veiculo] || cota.veiculo}` : ''}
                     {local?.rua && !/\d/.test(form.endereco) && ' · falta o número no endereço'}
                     {!form.dataEntrega && ` · ${cota.dia.split('-').reverse().slice(0, 2).join('/')}, escolha a data pra cotar o dia certo`}
                     {form.dataEntrega && !form.periodo && ' · escolha o período pra ver a rota do horário'}

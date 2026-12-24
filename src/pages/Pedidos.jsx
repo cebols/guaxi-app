@@ -365,7 +365,7 @@ function DetalhePedido({ p, pix, contatos, produtos = [], msgInicial, onBack, on
     let vivo = true
     setCota({ estado: 'calc' })
     fetch('/api/frete-dias', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(25000),
       body: JSON.stringify({ userId: user.id, lat: Number(p.entregaLat), lng: Number(p.entregaLng), frag: fragPedido, total: 0, dono: true, ...(p.entregaVeiculo ? { veiculo: p.entregaVeiculo } : {}), ...(p.dataEntrega ? { datas: [p.dataEntrega] } : {}) }),
     }).then(r => r.json().then(j => ({ ok: r.ok, j }))).then(({ ok, j }) => {
       if (!vivo) return
@@ -628,7 +628,7 @@ function DetalhePedido({ p, pix, contatos, produtos = [], msgInicial, onBack, on
                           🛵 Lalamove: <b style={{ color: 'var(--text-primary)' }}>{fmtR(cota.preco)}</b>
                           {cota.compartilhado ? ` · dividindo a rota com ${cota.rota} ${cota.rota === 1 ? 'pedido' : 'pedidos'}` : ''}
                           {cota.solo && cota.solo > cota.preco ? ` (sozinho ${fmtR(cota.solo)})` : ''}
-                          {cota.veiculo === 'CAR' ? ' · carro' : cota.veiculo ? ' · moto' : ''}
+                          {cota.veiculo ? ` · ${{ LALAGO: 'moto', HATCHBACK: 'carro hatch', CAR: 'carro', VAN: 'van' }[cota.veiculo] || cota.veiculo}` : ''}
                           {!p.periodo && ' · escolha o período pra ver a rota do horário'}
                           {Math.abs(cota.preco - Number(p.frete || 0)) > 0.009 && <> · <button className="pd-link" disabled={ocupado} onClick={() => salvarFrete(cota.preco)}>usar {fmtR(cota.preco)}</button></>}
                         </>

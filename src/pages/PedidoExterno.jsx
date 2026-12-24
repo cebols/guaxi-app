@@ -1380,14 +1380,15 @@ export default function PedidoExterno() {
       return { lat: parseFloat(d.latitude), lon: parseFloat(d.longitude) }
     }
 
-    // Fallback: geocodifica pelo bairro/cidade via Nominatim
-    const query = [d.neighborhood, d.city, d.state, 'Brazil'].filter(Boolean).join(', ')
-    const nr = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=1`, {
-      headers: { 'User-Agent': 'GuaxiApp/1.0' }
-    })
-    const nd = await nr.json()
-    if (!nd?.[0]) throw new Error('Localização não encontrada para este CEP')
-    return { lat: parseFloat(nd[0].lat), lon: parseFloat(nd[0].lon) }
+    // Fallback: geocodifica pela rua (mais preciso) e, se não achar, pelo bairro/cidade via Nominatim
+    const acha = async (partes) => {
+      const query = [...partes, d.city, d.state, 'Brazil'].filter(Boolean).join(', ')
+      const nd = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=1&countrycodes=br`).then(x => x.json()).catch(() => [])
+      return nd?.[0] ? { lat: parseFloat(nd[0].lat), lon: parseFloat(nd[0].lon) } : null
+    }
+    const c = (d.street && await acha([d.street, d.neighborhood])) || await acha([d.neighborhood])
+    if (!c) throw new Error('Localização não encontrada para este CEP')
+    return c
   }
 
   function haversineKm(a, b) {

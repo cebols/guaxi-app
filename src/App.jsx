@@ -196,6 +196,38 @@ function CreateSheet({ onClose, navigate }) {
   )
 }
 
+// App aberto há horas (tablet, PC) não pega a versão nova sozinho: confere ao voltar pro app
+// e a cada 10 min se o site tem um build novo; se tiver, mostra o botão "Atualizar"
+function NovaVersao() {
+  const [nova, setNova] = useState(false)
+  useEffect(() => {
+    const atual = (document.querySelector('script[type="module"][src*="/assets/index-"]')?.getAttribute('src') || '').split('/').pop()
+    if (!atual) return
+    let parado = false
+    const conferir = async () => {
+      if (parado || document.visibilityState !== 'visible') return
+      try {
+        const html = await (await fetch('/', { cache: 'no-store' })).text()
+        const m = html.match(/assets\/(index-[\w-]+\.js)/)
+        if (m && m[1] !== atual) setNova(true)
+      } catch { /* sem internet: confere depois */ }
+    }
+    const t = setInterval(conferir, 10 * 60e3)
+    document.addEventListener('visibilitychange', conferir)
+    conferir()
+    return () => { parado = true; clearInterval(t); document.removeEventListener('visibilitychange', conferir) }
+  }, [])
+  if (!nova) return null
+  return (
+    <button onClick={() => window.location.reload()}
+      style={{ position: 'fixed', left: '50%', bottom: 'calc(84px + env(safe-area-inset-bottom))', transform: 'translateX(-50%)', zIndex: 9999,
+        padding: '11px 18px', borderRadius: 999, border: 'none', background: '#22b886', color: '#06140e', fontWeight: 700, fontSize: 14,
+        boxShadow: '0 6px 24px rgba(0,0,0,.45)', cursor: 'pointer' }}>
+      ✨ Versão nova do app · Atualizar
+    </button>
+  )
+}
+
 export default function App() {
   const { isAuthenticated, loading, session, signOut, profile } = useAuth()
   const location = useLocation()
@@ -274,6 +306,7 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <NovaVersao />
       <Sidebar collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(s => !s)} />
 
       <div className="main-content">
