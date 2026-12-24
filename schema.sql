@@ -580,6 +580,7 @@ ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS data_pago    date;
 ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS entrega_lat  numeric;
 ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS entrega_lng  numeric;
 ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS entrega_frag text default 'robusto';
+ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS entrega_veiculo text;   -- escolhido pela dona (LALAGO|HATCHBACK|CAR|VAN); null = pela fragilidade
 ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS envio_id     bigint references envios(id) on delete set null;
 -- Pedido aberto só reserva; ao virar Entregue o app baixa do estoque e marca isto
 ALTER TABLE encomendas ADD COLUMN IF NOT EXISTS estoque_baixado boolean NOT NULL DEFAULT false;

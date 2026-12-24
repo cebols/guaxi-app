@@ -1032,6 +1032,7 @@ export async function getEncomendas() {
     estoqueBaixado: r.estoque_baixado ?? false,
     periodo: r.periodo || null,
     entregaLat: r.entrega_lat ?? null,
+    entregaVeiculo: r.entrega_veiculo || null,
     entregaLng: r.entrega_lng ?? null,
     rastreioAuto: r.rastreio_auto ?? true,
     rastreioEnviadoEm: r.rastreio_enviado_em || null,
@@ -1088,6 +1089,7 @@ export async function savePedido(pedido, itens) {
     // coordenadas do CEP (frete calculado no pedido manual): o despacho da Lalamove precisa delas
     ...(pedido.tipoEntrega === 'Entrega' && pedido.lat != null && pedido.lng != null
       ? { entrega_lat: pedido.lat, entrega_lng: pedido.lng, entrega_frag: pedido.frag || 'robusto' } : {}),
+    ...(pedido.tipoEntrega === 'Entrega' && pedido.veiculo ? { entrega_veiculo: pedido.veiculo } : {}),
   }
 
   // Graceful fallback if migration15 not yet run
@@ -2754,7 +2756,7 @@ const FINAIS = ['Entregue', 'Cancelado']
 export async function getPedidosParaAgrupar() {
   const { data, error } = await supabase
     .from('encomendas')
-    .select('id, cliente, contato, canal, endereco, obs, valor, frete, data_entrega, periodo, entrega_lat, entrega_lng, entrega_frag, status, pgto, aguarda_pix_ate, encomenda_itens(produto, quantidade)')
+    .select('id, cliente, contato, canal, endereco, obs, valor, frete, data_entrega, periodo, entrega_lat, entrega_lng, entrega_frag, entrega_veiculo, status, pgto, aguarda_pix_ate, encomenda_itens(produto, quantidade)')
     .eq('tipo_entrega', 'Entrega')
     .is('envio_id', null)
     .not('data_entrega', 'is', null)
@@ -2767,7 +2769,7 @@ export async function getPedidosParaAgrupar() {
     .map(r => ({
       id: r.id, cliente: r.cliente, contato: r.contato || '', canal: r.canal || '', endereco: r.endereco || '',
       obs: r.obs || '', valor: r.valor || 0, frete: r.frete || 0, status: r.status, pgto: r.pgto,
-      dataEntrega: r.data_entrega, periodo: r.periodo || null, frag: r.entrega_frag || 'robusto',
+      dataEntrega: r.data_entrega, periodo: r.periodo || null, frag: r.entrega_frag || 'robusto', veiculo: r.entrega_veiculo || null,
       itens: (r.encomenda_itens || []).map(i => ({ produto: i.produto, quantidade: i.quantidade })),
     }))
 }
@@ -2803,7 +2805,10 @@ export async function gerarEnvios() {
   for (const [chave, peds] of Object.entries(grupos)) {
     const [dia, periodo] = chave.split('|')
     // mesmo critério da cotação do frete: tudo robusto → moto; algum frágil → hatch
-    const veiculo = peds.some(p => p.frag === 'fragil') ? 'HATCHBACK' : 'LALAGO'
+    // veículo escolhido no pedido manda; senão algum frágil → hatch; tudo robusto → moto. A rota usa o maior.
+    const ORDEM = ['LALAGO', 'HATCHBACK', 'CAR', 'VAN']
+    const veiculo = peds.map(p => p.veiculo || (p.frag === 'fragil' ? 'HATCHBACK' : 'LALAGO'))
+      .reduce((m, v) => (ORDEM.indexOf(v) > ORDEM.indexOf(m) ? v : m), 'LALAGO')
     const linha = { data_entrega: dia, veiculo, status: 'FILA', ...(periodo ? { periodo } : {}) }
     let { data: envio, error } = await supabase.from('envios').insert(linha).select().single()
     if (error?.message?.includes('periodo')) {   // banco sem a coluna ainda

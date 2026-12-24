@@ -6,6 +6,24 @@ import { getConfig } from '../hooks/useConfig'
 import { useAuth } from '../contexts/AuthContext'
 
 // CEP → endereço + coordenadas (BrasilAPI; sem coordenada, acha pelo bairro no OpenStreetMap)
+// Veículo da entrega: automático (pela fragilidade) ou escolhido (carro tem ar-condicionado)
+const VEICS = [{ v: null, l: 'Automático' }, { v: 'LALAGO', l: '🛵 Moto' }, { v: 'HATCHBACK', l: '🚗 Hatch' }, { v: 'CAR', l: '🚙 Carro' }]
+export function VeiculoChips({ valor, onChange, disabled }) {
+  return (
+    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '2px 0 8px' }} role="group" aria-label="Veículo">
+      {VEICS.map(x => {
+        const on = (valor || null) === x.v
+        return (
+          <button key={x.l} type="button" disabled={disabled} onClick={() => onChange(x.v)} aria-pressed={on}
+            style={{ padding: '6px 11px', borderRadius: 999, fontSize: 12.5, fontWeight: 600, cursor: 'pointer',
+              border: `1px solid ${on ? 'var(--teal)' : 'var(--border-light-color, #3a3a3a)'}`,
+              background: on ? 'var(--teal)' : 'transparent', color: on ? '#06140e' : 'var(--text-secondary)' }}>{x.l}</button>
+        )
+      })}
+    </div>
+  )
+}
+
 export async function buscarCep(cep) {
   const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${cep}`)
   if (!r.ok) throw new Error('CEP não encontrado')
@@ -272,6 +290,7 @@ export default function NovoPedidoForm({ produtos, clientes, encomendas, onSaved
   const [local, setLocal] = useState(null)        // { lat, lng, rua, bairro, cidade }
   const [cota, setCota] = useState(null)          // { estado: 'calc'|'ok'|'erro'|'fora', ... }
   const freteManual = useRef(false)               // dona digitou o frete → não sobrescreve
+  const [veiculo, setVeiculo] = useState(null)    // null = automático
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
   const lista = produtos || []
   const prodPorId = useMemo(() => Object.fromEntries(lista.map(p => [p.id, p])), [lista])
@@ -355,7 +374,7 @@ export default function NovoPedidoForm({ produtos, clientes, encomendas, onSaved
       try {
         const r = await fetch('/api/frete-dias', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ userId: user.id, lat: local.lat, lng: local.lng, frag: fragPedido, total: 0, dono: true, ...(form.dataEntrega ? { datas: [form.dataEntrega] } : {}) }),
+          body: JSON.stringify({ userId: user.id, lat: local.lat, lng: local.lng, frag: fragPedido, total: 0, dono: true, ...(veiculo ? { veiculo } : {}), ...(form.dataEntrega ? { datas: [form.dataEntrega] } : {}) }),
         })
         const j = await r.json().catch(() => ({}))
         if (!vivo) return
@@ -371,7 +390,7 @@ export default function NovoPedidoForm({ produtos, clientes, encomendas, onSaved
       } catch { if (vivo) setCota({ estado: 'erro', msg: 'Não deu pra calcular o frete' }) }
     }, 400)
     return () => { vivo = false; clearTimeout(t) }
-  }, [local, form.dataEntrega, form.periodo, form.tipoEntrega, fragPedido, user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [local, form.dataEntrega, form.periodo, form.tipoEntrega, fragPedido, veiculo, user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const freteNum = form.tipoEntrega === 'Entrega' ? num(form.frete) : 0
   const subtotal = itens.reduce((s, it) => s + num(it.precoUnit) * (parseFloat(it.quantidade) || 0), 0)
@@ -401,6 +420,7 @@ export default function NovoPedidoForm({ produtos, clientes, encomendas, onSaved
         frete: entrega ? num(form.frete) : 0,
         endereco: entrega ? form.endereco.trim() : '',
         ...(entrega && local ? { lat: local.lat, lng: local.lng, frag: fragPedido } : {}),
+        ...(entrega && veiculo ? { veiculo } : {}),
         sinal: form.pgto === 'Pago' ? 0 : num(form.sinal),
         status: feita ? 'Entregue' : 'Pendente',
         periodo: feita ? null : (form.periodo || null),
@@ -493,6 +513,7 @@ export default function NovoPedidoForm({ produtos, clientes, encomendas, onSaved
               value={cep} onChange={e => mudarCep(e.target.value)} style={{ maxWidth: 200 }} />
             <input className="field-input" placeholder="Endereço: rua, número, complemento, bairro" autoComplete="street-address"
               value={form.endereco} onChange={e => set('endereco', e.target.value)} />
+            <VeiculoChips valor={veiculo} onChange={setVeiculo} />
             {cota && (
               <div className="np-dica" style={{ marginTop: -4, marginBottom: 8, color: cota.estado === 'erro' || cota.estado === 'fora' ? '#f87171' : undefined }}>
                 {cota.estado === 'calc' && 'Calculando frete…'}

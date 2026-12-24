@@ -31,6 +31,10 @@ export const FRETE_MARGEM = Number(process.env.FRETE_MARGEM || 3)
 export const VEICULO_ROBUSTO = 'LALAGO'
 export const VEICULO_FRAGIL  = 'HATCHBACK'
 export const veiculoPara = (frags) => (frags || []).some(f => f === 'fragil') ? VEICULO_FRAGIL : VEICULO_ROBUSTO
+// Veículo escolhido no pedido (ar-condicionado, tamanho) manda; a rota usa o maior de todos
+export const VEICULOS = ['LALAGO', 'HATCHBACK', 'CAR', 'VAN']
+export const veiculoDoPedido = (frag, escolhido) => VEICULOS.includes(escolhido) ? escolhido : veiculoPara([frag])
+export const maiorVeiculo = (lista) => (lista || []).reduce((m, v) => (VEICULOS.indexOf(v) > VEICULOS.indexOf(m) ? v : m), VEICULO_ROBUSTO)
 
 // Preço do frete = custo real + margem (% do custo, com mínimo em R$), arredondado
 // pra cima em R$ 0,50. Nunca prejuízo, lucro pequeno. Ajustável em Configurações

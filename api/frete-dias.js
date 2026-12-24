@@ -1,6 +1,6 @@
 import crypto from 'crypto'
 import { createClient } from '@supabase/supabase-js'
-import { quoteTotal, stopOf, lalamoveConfigured, pisoFrete, precoFrete, veiculoPara } from './_lalamove.js'
+import { quoteTotal, stopOf, lalamoveConfigured, pisoFrete, precoFrete, veiculoDoPedido, maiorVeiculo } from './_lalamove.js'
 
 // Calcula o frete por dia (estimativa) para o formulário público. Roda
 // server-side com service-role: as coordenadas dos outros clientes NUNCA saem
@@ -98,7 +98,7 @@ export default async function handler(req, res) {
     // Pedidos já reservados nessas datas (com coordenadas)
     const { data: pedidos } = await sb
       .from('encomendas')
-      .select('data_entrega, periodo, entrega_lat, entrega_lng, entrega_frag, status')
+      .select('data_entrega, periodo, entrega_lat, entrega_lng, entrega_frag, entrega_veiculo, status')
       .eq('user_id', userId)
       .eq('tipo_entrega', 'Entrega')
       .in('data_entrega', datas.map(iso))
@@ -116,7 +116,7 @@ export default async function handler(req, res) {
 
     // Custo individual (solo) — teto do preço: o cliente nunca paga mais do que
     // custaria entregar só pra ele, mesmo que o dia tenha pedidos distantes.
-    const veicCliente = veiculoPara([frag])
+    const veicCliente = veiculoDoPedido(frag, req.body?.veiculo)
     const solo = await quoteTotal([loja, cliente], veicCliente)
 
     const precoSolo = gratis ? 0 : Math.max(pisoFrete(veicCliente, delivery), precoFrete(solo, delivery))
@@ -124,9 +124,9 @@ export default async function handler(req, res) {
     // Preço de entrar numa rota já existente (pedidos daquele dia e período)
     async function precoNaRota(reservados) {
       if (!reservados.length) return { preco: precoSolo, compartilhado: false, veiculo: veicCliente }
-      const fragsRota = reservados.map(p => p.entrega_frag || 'robusto')
-      const veicRota  = veiculoPara(fragsRota)
-      const veiculo   = veiculoPara([...fragsRota, frag])   // se o cliente é frágil, a rota sobe pra carro
+      const veicsRota = reservados.map(p => veiculoDoPedido(p.entrega_frag || 'robusto', p.entrega_veiculo))
+      const veicRota  = maiorVeiculo(veicsRota)
+      const veiculo   = maiorVeiculo([...veicsRota, veicCliente])   // a rota sobe pro maior veículo pedido
       const stops     = reservados.map((p, i) => stopOf(p.entrega_lat, p.entrega_lng, `Parada ${i + 1}`))
       const base       = await quoteTotal([loja, ...stops], veicRota)
       const comCliente = await quoteTotal([loja, ...stops, cliente], veiculo)

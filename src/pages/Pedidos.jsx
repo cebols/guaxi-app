@@ -5,11 +5,11 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useData } from '../hooks/useData'
 import { useToast } from '../hooks/useToast'
 import { useAuth } from '../contexts/AuthContext'
-import NovoPedidoForm, { buscarCep } from '../components/NovoPedidoForm'
+import NovoPedidoForm, { buscarCep, VeiculoChips } from '../components/NovoPedidoForm'
 import {
   getProdutos, getEncomendas, getClientes, updateStatusEncomenda, updateEncomendaItens, deletePedido,
   reconciliarBaixasPedidos, getContatosAtendimento, acharContato, janelaAberta, enviarWhatsApp,
-  atualizarPedido, marcarPagoCom, devolverPix, loadUserConfig, pixDoPedido, aguardandoPix,
+  atualizarPedido, marcarPagoCom, devolverPix, atualizarEnvio, loadUserConfig, pixDoPedido, aguardandoPix,
 } from '../services/db'
 import { usePedidoMudou } from '../hooks/useRealtimePedidos'
 import { pixCopiaECola } from '../lib/pix'
@@ -366,7 +366,7 @@ function DetalhePedido({ p, pix, contatos, produtos = [], msgInicial, onBack, on
     setCota({ estado: 'calc' })
     fetch('/api/frete-dias', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: user.id, lat: Number(p.entregaLat), lng: Number(p.entregaLng), frag: fragPedido, total: 0, dono: true, ...(p.dataEntrega ? { datas: [p.dataEntrega] } : {}) }),
+      body: JSON.stringify({ userId: user.id, lat: Number(p.entregaLat), lng: Number(p.entregaLng), frag: fragPedido, total: 0, dono: true, ...(p.entregaVeiculo ? { veiculo: p.entregaVeiculo } : {}), ...(p.dataEntrega ? { datas: [p.dataEntrega] } : {}) }),
     }).then(r => r.json().then(j => ({ ok: r.ok, j }))).then(({ ok, j }) => {
       if (!vivo) return
       if (!ok) { setCota({ estado: 'erro', msg: j.error || 'Não deu pra calcular o frete' }); return }
@@ -378,7 +378,12 @@ function DetalhePedido({ p, pix, contatos, produtos = [], msgInicial, onBack, on
       setCota({ estado: 'ok', preco: per ? per.preco : dia.preco, solo: j.precoSolo, rota: per ? per.pedidos : dia.pedidos, compartilhado: per ? per.compartilhado : dia.compartilhado, veiculo: dia.veiculo })
     }).catch(() => { if (vivo) setCota({ estado: 'erro', msg: 'Não deu pra calcular o frete' }) })
     return () => { vivo = false }
-  }, [p.id, entrega, p.entregaLat, p.entregaLng, p.dataEntrega, p.periodo, fragPedido, user?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [p.id, entrega, p.entregaLat, p.entregaLng, p.dataEntrega, p.periodo, p.entregaVeiculo, fragPedido, user?.id])
+  const mudarVeiculo = v => salvar(async () => {
+    await atualizarPedido(p.id, { entrega_veiculo: v })
+    // já está num envio que ainda não saiu: o envio passa a usar esse veículo
+    if (v && p.envio && p.envio.status === 'FILA') await atualizarEnvio(p.envio.id, { veiculo: v })
+  }, v ? `Veículo: ${{ LALAGO: 'moto', HATCHBACK: 'hatch', CAR: 'carro' }[v]}` : 'Veículo automático') // eslint-disable-line react-hooks/exhaustive-deps
   const salvarEndereco = () => { if (endereco.trim() === (p.endereco || '')) return; salvarCampos({ endereco: endereco.trim() }, 'Endereço salvo') }
   const salvarSinal = () => { if (num(sinal) === Number(p.sinal || 0)) return; salvarCampos({ sinal: num(sinal) }, 'Sinal salvo') }
   const salvarPgto = v => salvar(async () => {
@@ -612,6 +617,7 @@ function DetalhePedido({ p, pix, contatos, produtos = [], msgInicial, onBack, on
                     <input className="pd-input" style={{ width: 120, textAlign: 'right' }} inputMode="numeric" placeholder="00000-000" aria-label="CEP"
                       value={cep} onChange={e => mudarCep(e.target.value)} />
                   </label>
+                  <VeiculoChips valor={p.entregaVeiculo} onChange={mudarVeiculo} disabled={ocupado} />
                   {cota && (
                     <div style={{ fontSize: 12.5, lineHeight: 1.45, color: cota.estado === 'erro' || cota.estado === 'fora' ? '#f87171' : 'var(--text-secondary)' }}>
                       {cota.estado === 'calc' && 'Calculando frete…'}
