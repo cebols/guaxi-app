@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
+import { geoCep } from '../lib/geocep'
 import { useParams } from 'react-router-dom'
 import { getPublicProdutos, submitPedidoExterno, getPublicDeliveryConfig, registrarInteresse, getPedidosDoCliente, pixDoPedido, conferirPix, conferirCupom, indicacaoDoCliente, visitaPing } from '../services/db'
 import { precoTarte, faltaEscolher, opcoesAtivas, nomeTarte, resumoEscolhas, dataCurta, dataLonga, menorPreco, menorPrecoGeral } from '../lib/festas'
@@ -1371,25 +1372,10 @@ export default function PedidoExterno() {
   }
 
   async function geocodeCep(cep) {
-    const clean = cep.replace(/\D/g, '')
-    const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${clean}`)
-    if (!r.ok) throw new Error('CEP não encontrado')
-    const d = await r.json()
-
-    if (d.latitude && d.longitude) {
-      return { lat: parseFloat(d.latitude), lon: parseFloat(d.longitude) }
-    }
-
-    // Fallback: geocodifica pela rua (mais preciso) e, se não achar, pelo bairro/cidade via Nominatim
-    const acha = async (partes) => {
-      const query = [...partes, d.city, d.state, 'Brazil'].filter(Boolean).join(', ')
-      const nd = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=1&countrycodes=br`).then(x => x.json()).catch(() => [])
-      return nd?.[0] ? { lat: parseFloat(nd[0].lat), lon: parseFloat(nd[0].lon) } : null
-    }
-    const c = (d.street && await acha([d.street, d.neighborhood])) || await acha([d.neighborhood])
-    if (!c) throw new Error('Localização não encontrada para este CEP')
-    return c
+    const c = await geoCep(cep)   // escolhe o trecho da rua com o mesmo CEP
+    return { lat: c.lat, lon: c.lng }
   }
+
 
   function haversineKm(a, b) {
     const R = 6371

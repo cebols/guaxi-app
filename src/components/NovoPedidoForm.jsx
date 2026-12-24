@@ -4,6 +4,7 @@ import { saveCliente, savePedido } from '../services/db'
 import { ChipsPagoCom } from './PagoCom'
 import { getConfig } from '../hooks/useConfig'
 import { useAuth } from '../contexts/AuthContext'
+import { geoCep } from '../lib/geocep'
 
 // CEP → endereço + coordenadas (BrasilAPI; sem coordenada, acha pelo bairro no OpenStreetMap)
 // Veículo da entrega: automático (pela fragilidade) ou escolhido (carro tem ar-condicionado)
@@ -36,25 +37,7 @@ export function coordsDoLink(txt) {
 export const ehLinkCurto = (txt) => /goo\.gl|maps\.app/.test(String(txt || ''))
 
 export async function buscarCep(cep) {
-  const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${cep}`)
-  if (!r.ok) throw new Error('CEP não encontrado')
-  const d = await r.json()
-  // A coordenada do BrasilAPI muitas vezes é o centro da cidade (ex.: Barra vira Centro do Rio):
-  // acha pela rua no OpenStreetMap; sem rua, pelo bairro; só no fim usa a do BrasilAPI
-  const acha = async (partes) => {
-    const q = [...partes, d.city, d.state, 'Brazil'].filter(Boolean).join(', ')
-    const nd = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1&countrycodes=br`).then(r => r.json()).catch(() => [])
-    return nd?.[0] ? { lat: parseFloat(nd[0].lat), lng: parseFloat(nd[0].lon) } : null
-  }
-  let c = (d.street && await acha([d.street, d.neighborhood])) || (d.neighborhood && await acha([d.neighborhood]))
-  if (!c) {
-    const lat = parseFloat(d.location?.coordinates?.latitude), lng = parseFloat(d.location?.coordinates?.longitude)
-    if (!(lat && lng)) throw new Error('Não achei esse CEP no mapa')
-    c = { lat, lng }
-  }
-  const { lat, lng } = c
-  const r5 = x => Math.round(x * 1e5) / 1e5
-  return { lat: r5(lat), lng: r5(lng), rua: d.street || '', bairro: d.neighborhood || '', cidade: d.city || '' }
+  return geoCep(cep)
 }
 
 // ── Novo pedido / venda já feita ─────────────────────────────────────────────
