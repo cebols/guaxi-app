@@ -5,7 +5,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useData } from '../hooks/useData'
 import { useToast } from '../hooks/useToast'
 import { useAuth } from '../contexts/AuthContext'
-import NovoPedidoForm, { buscarCep, VeiculoChips } from '../components/NovoPedidoForm'
+import NovoPedidoForm, { buscarCep, VeiculoChips, coordsDoLink, ehLinkCurto } from '../components/NovoPedidoForm'
 import {
   getProdutos, getEncomendas, getClientes, updateStatusEncomenda, updateEncomendaItens, deletePedido,
   reconciliarBaixasPedidos, getContatosAtendimento, acharContato, janelaAberta, enviarWhatsApp,
@@ -348,6 +348,14 @@ function DetalhePedido({ p, pix, contatos, produtos = [], msgInicial, onBack, on
   const [refaz, setRefaz] = useState(0)
   const fragPedido = (p.itens || []).some(it => produtos.find(x => x.id === it.produtoId)?.fragilidade === 'fragil') ? 'fragil' : 'robusto'
   async function mudarCep(v) {
+    const c = coordsDoLink(v)
+    if (c) {
+      setCep('📍 do link'); setCota({ estado: 'calc' })
+      try { await atualizarPedido(p.id, { entrega_lat: c.lat, entrega_lng: c.lng, entrega_frag: fragPedido }); await recarregar(); setRefaz(n => n + 1); avisar({ msg: 'Localização do link salva' }) }
+      catch (e) { setCota({ estado: 'erro', msg: e.message }) }
+      return
+    }
+    if (ehLinkCurto(v)) { setCep(''); setCota({ estado: 'erro', msg: 'Link curto não dá: abra o link no navegador e copie o endereço completo da barra (google.com/maps/place/...)' }); return }
     const dig = v.replace(/\D/g, '').slice(0, 8)
     setCep(dig.length > 5 ? `${dig.slice(0, 5)}-${dig.slice(5)}` : dig)
     if (dig.length !== 8) return
@@ -616,10 +624,13 @@ function DetalhePedido({ p, pix, contatos, produtos = [], msgInicial, onBack, on
                 <>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <span style={{ flex: 1, fontSize: 13, color: 'var(--text-secondary)' }}>CEP{p.entregaLat != null ? ' · localização salva ✓' : ' (calcula o frete)'}</span>
-                    <input className="pd-input" style={{ width: 120, textAlign: 'right' }} inputMode="numeric" placeholder="00000-000" aria-label="CEP"
+                    <input className="pd-input" style={{ width: 170, textAlign: 'right' }} placeholder="CEP ou link do Maps" aria-label="CEP"
                       value={cep} onChange={e => mudarCep(e.target.value)} />
                   </label>
                   <VeiculoChips valor={p.entregaVeiculo} onChange={mudarVeiculo} disabled={ocupado} />
+                  {p.entregaLat != null && (
+                    <a href={`https://www.google.com/maps?q=${p.entregaLat},${p.entregaLng}`} target="_blank" rel="noreferrer" style={{ fontSize: 12.5, color: 'var(--teal)' }}>Ver no mapa onde está marcado ↗</a>
+                  )}
                   {cota && (
                     <div style={{ fontSize: 12.5, lineHeight: 1.45, color: cota.estado === 'erro' || cota.estado === 'fora' ? '#f87171' : 'var(--text-secondary)' }}>
                       {cota.estado === 'calc' && 'Calculando frete…'}

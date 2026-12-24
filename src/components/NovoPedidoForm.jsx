@@ -24,6 +24,17 @@ export function VeiculoChips({ valor, onChange, disabled }) {
   )
 }
 
+// Link do Google Maps (ou "lat, lng") colado no campo do CEP → localização exata
+export function coordsDoLink(txt) {
+  const t = String(txt || '')
+  const m = t.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || t.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)
+    || t.match(/[?&](?:q|query|ll)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/) || t.match(/^\s*(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})\s*$/)
+  if (!m) return null
+  const lat = Math.round(parseFloat(m[1]) * 1e5) / 1e5, lng = Math.round(parseFloat(m[2]) * 1e5) / 1e5
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null
+}
+export const ehLinkCurto = (txt) => /goo\.gl|maps\.app/.test(String(txt || ''))
+
 export async function buscarCep(cep) {
   const r = await fetch(`https://brasilapi.com.br/api/cep/v2/${cep}`)
   if (!r.ok) throw new Error('CEP não encontrado')
@@ -355,6 +366,9 @@ export default function NovoPedidoForm({ produtos, clientes, encomendas, onSaved
   const fragPedido = itens.some(it => prodPorId[it.produtoId]?.fragilidade === 'fragil') ? 'fragil' : 'robusto'
 
   async function mudarCep(v) {
+    const c = coordsDoLink(v)
+    if (c) { setCep('📍 do link'); setLocal({ ...c, rua: '', bairro: '', cidade: '' }); return }
+    if (ehLinkCurto(v)) { setCep(''); setCota({ estado: 'erro', msg: 'Link curto não dá: abra o link no navegador e copie o endereço completo da barra (google.com/maps/place/...)' }); return }
     const dig = v.replace(/\D/g, '').slice(0, 8)
     setCep(dig.length > 5 ? `${dig.slice(0, 5)}-${dig.slice(5)}` : dig)
     if (dig.length !== 8) { setLocal(null); setCota(null); return }
@@ -511,7 +525,7 @@ export default function NovoPedidoForm({ produtos, clientes, encomendas, onSaved
         )}
         {form.tipoEntrega === 'Entrega' && (
           <div style={{ marginTop: 10 }}>
-            <input className="field-input" placeholder="CEP (calcula o frete)" inputMode="numeric" autoComplete="postal-code" aria-label="CEP"
+            <input className="field-input" placeholder="CEP ou link do Google Maps" autoComplete="postal-code" aria-label="CEP"
               value={cep} onChange={e => mudarCep(e.target.value)} style={{ maxWidth: 200 }} />
             <input className="field-input" placeholder="Endereço: rua, número, complemento, bairro" autoComplete="street-address"
               value={form.endereco} onChange={e => set('endereco', e.target.value)} />
