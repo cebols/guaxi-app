@@ -345,6 +345,7 @@ function DetalhePedido({ p, pix, contatos, produtos = [], msgInicial, onBack, on
   const { user } = useAuth() || {}
   const [cep, setCep] = useState('')
   const [cota, setCota] = useState(null)
+  const [refaz, setRefaz] = useState(0)
   const fragPedido = (p.itens || []).some(it => produtos.find(x => x.id === it.produtoId)?.fragilidade === 'fragil') ? 'fragil' : 'robusto'
   async function mudarCep(v) {
     const dig = v.replace(/\D/g, '').slice(0, 8)
@@ -357,6 +358,7 @@ function DetalhePedido({ p, pix, contatos, produtos = [], msgInicial, onBack, on
       if (!endereco.trim()) { campos.endereco = [l.rua, l.bairro, l.cidade].filter(Boolean).join(', '); setEndereco(campos.endereco) }
       await atualizarPedido(p.id, campos)
       await recarregar()
+      setRefaz(n => n + 1)
     } catch (e) { setCota({ estado: 'erro', msg: e.message }) }
   }
   useEffect(() => {
@@ -375,10 +377,10 @@ function DetalhePedido({ p, pix, contatos, produtos = [], msgInicial, onBack, on
       if (!dia) { setCota({ estado: 'erro', msg: 'Sem cotação pra esse dia' }); return }
       const per = (dia.periodos || []).find(x => x.periodo === p.periodo)
       // conta este pedido fora da rota (ele mesmo já pode estar reservado nela)
-      setCota({ estado: 'ok', preco: per ? per.preco : dia.preco, solo: j.precoSolo, rota: per ? per.pedidos : dia.pedidos, compartilhado: per ? per.compartilhado : dia.compartilhado, veiculo: dia.veiculo })
+      setCota({ estado: 'ok', preco: per ? per.preco : dia.preco, custo: per?.custo ?? j.custoSolo, solo: j.precoSolo, rota: per ? per.pedidos : dia.pedidos, compartilhado: per ? per.compartilhado : dia.compartilhado, veiculo: dia.veiculo })
     }).catch(() => { if (vivo) setCota({ estado: 'erro', msg: 'Não deu pra calcular o frete' }) })
     return () => { vivo = false }
-  }, [p.id, entrega, p.entregaLat, p.entregaLng, p.dataEntrega, p.periodo, p.entregaVeiculo, fragPedido, user?.id])
+  }, [p.id, entrega, p.entregaLat, p.entregaLng, p.dataEntrega, p.periodo, p.entregaVeiculo, fragPedido, user?.id, refaz])
   const mudarVeiculo = v => salvar(async () => {
     await atualizarPedido(p.id, { entrega_veiculo: v })
     // já está num envio que ainda não saiu: o envio passa a usar esse veículo
@@ -625,12 +627,14 @@ function DetalhePedido({ p, pix, contatos, produtos = [], msgInicial, onBack, on
                       {cota.estado === 'fora' && `Fora do raio de entrega (${cota.distKm} km; o limite é ${cota.raioKm} km).`}
                       {cota.estado === 'ok' && (
                         <>
-                          🛵 Lalamove: <b style={{ color: 'var(--text-primary)' }}>{fmtR(cota.preco)}</b>
+                          {cota.custo != null ? <>🛵 A Lalamove cobra ~<b style={{ color: 'var(--text-primary)' }}>{fmtR(cota.custo)}</b> · com sua margem: </> : '🛵 Lalamove: '}
+                          <b style={{ color: 'var(--text-primary)' }}>{fmtR(cota.preco)}</b>
                           {cota.compartilhado ? ` · dividindo a rota com ${cota.rota} ${cota.rota === 1 ? 'pedido' : 'pedidos'}` : ''}
                           {cota.solo && cota.solo > cota.preco ? ` (sozinho ${fmtR(cota.solo)})` : ''}
                           {cota.veiculo ? ` · ${{ LALAGO: 'moto', HATCHBACK: 'carro hatch', CAR: 'carro', VAN: 'van' }[cota.veiculo] || cota.veiculo}` : ''}
                           {!p.periodo && ' · escolha o período pra ver a rota do horário'}
                           {Math.abs(cota.preco - Number(p.frete || 0)) > 0.009 && <> · <button className="pd-link" disabled={ocupado} onClick={() => salvarFrete(cota.preco)}>usar {fmtR(cota.preco)}</button></>}
+                          {cota.custo != null && Math.abs(cota.custo - Number(p.frete || 0)) > 0.009 && <> · <button className="pd-link" disabled={ocupado} onClick={() => salvarFrete(cota.custo)}>cobrar só o custo</button></>}
                         </>
                       )}
                     </div>

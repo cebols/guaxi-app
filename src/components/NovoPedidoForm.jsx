@@ -387,7 +387,7 @@ export default function NovoPedidoForm({ produtos, clientes, encomendas, onSaved
         const per = (dia.periodos || []).find(x => x.periodo === form.periodo)
         const preco = per ? per.preco : dia.preco
         const nRota = per ? per.pedidos : dia.pedidos
-        setCota({ estado: 'ok', preco, solo: j.precoSolo, rota: nRota, compartilhado: per ? per.compartilhado : dia.compartilhado, dia: dia.date, periodo: per?.periodo || null, veiculo: dia.veiculo })
+        setCota({ estado: 'ok', preco, custo: per?.custo ?? j.custoSolo, solo: j.precoSolo, rota: nRota, compartilhado: per ? per.compartilhado : dia.compartilhado, dia: dia.date, periodo: per?.periodo || null, veiculo: dia.veiculo })
         if (!freteManual.current) setForm(f => ({ ...f, frete: fmtR(preco).replace('.', '') }))
       } catch { if (vivo) setCota({ estado: 'erro', msg: 'Não deu pra calcular o frete' }) }
     }, 400)
@@ -523,7 +523,9 @@ export default function NovoPedidoForm({ produtos, clientes, encomendas, onSaved
                 {cota.estado === 'fora' && `Fora do raio de entrega (${cota.distKm} km; o limite é ${cota.raioKm} km). Dá pra cobrar o frete na mão.`}
                 {cota.estado === 'ok' && (
                   <>
-                    🛵 Lalamove: <b>R$ {fmtR(cota.preco)}</b>
+                    {cota.custo != null && <>🛵 A Lalamove cobra ~<b>R$ {fmtR(cota.custo)}</b> · com sua margem: </>}
+                    {cota.custo == null && '🛵 Lalamove: '}<b>R$ {fmtR(cota.preco)}</b>
+                    {cota.custo != null && Math.abs(num(form.frete) - cota.custo) > 0.009 && <> · <button type="button" className="pd-link" onClick={() => { freteManual.current = true; set('frete', fmtR(cota.custo).replace('.', '')) }}>cobrar só o custo</button></>}
                     {cota.compartilhado ? ` · dividindo a rota com ${cota.rota} ${cota.rota === 1 ? 'pedido' : 'pedidos'}` : ''}
                     {cota.solo && cota.solo > cota.preco ? ` (sozinho R$ ${fmtR(cota.solo)})` : ''}
                     {cota.veiculo ? ` · ${{ LALAGO: 'moto', HATCHBACK: 'carro hatch', CAR: 'carro', VAN: 'van' }[cota.veiculo] || cota.veiculo}` : ''}

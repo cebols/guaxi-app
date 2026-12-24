@@ -123,7 +123,7 @@ export default async function handler(req, res) {
 
     // Preço de entrar numa rota já existente (pedidos daquele dia e período)
     async function precoNaRota(reservados) {
-      if (!reservados.length) return { preco: precoSolo, compartilhado: false, veiculo: veicCliente }
+      if (!reservados.length) return { preco: precoSolo, custo: Math.round(solo * 100) / 100, compartilhado: false, veiculo: veicCliente }
       const veicsRota = reservados.map(p => veiculoDoPedido(p.entrega_frag || 'robusto', p.entrega_veiculo))
       const veicRota  = maiorVeiculo(veicsRota)
       const veiculo   = maiorVeiculo([...veicsRota, veicCliente])   // a rota sobe pro maior veículo pedido
@@ -134,7 +134,7 @@ export default async function handler(req, res) {
       // Paga o menor entre o marginal do compartilhado e o solo individual
       const custo = Math.min(marginal, solo)
       const preco = gratis ? 0 : Math.max(pisoFrete(veicCliente, delivery), precoFrete(custo, delivery))
-      return { preco, compartilhado: marginal < solo, veiculo }
+      return { preco, custo: Math.round(custo * 100) / 100, compartilhado: marginal < solo, veiculo }
     }
 
     const dias = []
@@ -149,7 +149,7 @@ export default async function handler(req, res) {
         if (d.getTime() + (HORA_INICIO[per] + 3) * 3600e3 < Date.now() + antecedenciaH * 3600e3) continue
         const daRota = reservados.filter(p => p.periodo === per)
         const r = await precoNaRota(daRota)
-        periodos.push({ periodo: per, pedidos: daRota.length, preco: r.preco, compartilhado: daRota.length > 0 && r.compartilhado,
+        periodos.push({ periodo: per, pedidos: daRota.length, preco: r.preco, custo: r.custo, compartilhado: daRota.length > 0 && r.compartilhado,
                         assinatura: assinar(userId, key, r.preco, lat, lng, frag, per) })
       }
       if (!periodos.length) continue
@@ -160,7 +160,7 @@ export default async function handler(req, res) {
                   assinatura: assinar(userId, key, melhor.preco, lat, lng, frag) })
     }
 
-    res.status(200).json({ dias: dias.slice(0, OPCOES), precoSolo, antecedenciaH })
+    res.status(200).json({ dias: dias.slice(0, OPCOES), precoSolo, custoSolo: Math.round(solo * 100) / 100, antecedenciaH })
   } catch (e) {
     console.error('frete-dias', e)
     res.status(500).json({ error: 'Não foi possível calcular o frete agora' })
