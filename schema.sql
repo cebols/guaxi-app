@@ -1636,6 +1636,17 @@ END $$;
 CREATE OR REPLACE TRIGGER encomenda_entregue_em BEFORE UPDATE OF status ON encomendas
   FOR EACH ROW EXECUTE FUNCTION marcar_entregue_em();
 
+-- Pagou: o prazo do Pix do cardápio (2h) acaba ali. Sem isso, se o pedido voltar pra "a receber"
+-- (frete/itens editados), ele some do Envios e corre risco de cancelar sozinho com o prazo velho.
+CREATE OR REPLACE FUNCTION limpar_prazo_pix() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.pgto = 'Pago' THEN NEW.aguarda_pix_ate := NULL; END IF;
+  RETURN NEW;
+END $$;
+CREATE OR REPLACE TRIGGER encomenda_limpa_prazo_pix BEFORE UPDATE OF pgto ON encomendas
+  FOR EACH ROW EXECUTE FUNCTION limpar_prazo_pix();
+
 -- De manhã (8h em Brasília): "seu pedido é hoje" pelo WhatsApp da Guaxí (agente decide como mandar)
 CREATE OR REPLACE FUNCTION avisar_pedidos_do_dia() RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -1663,6 +1674,10 @@ SELECT cron.schedule('guaxi-pedidos-do-dia', '0 11 * * *', 'SELECT avisar_pedido
 -- =============================================================================
 -- 7. AJUSTES DE DADOS (cada um só age uma vez; rodar de novo não muda nada)
 -- =============================================================================
+
+-- Prazo do Pix velho em pedido que já pagou (todo ou sinal): limpa (age uma vez)
+UPDATE encomendas SET aguarda_pix_ate = NULL
+ WHERE aguarda_pix_ate IS NOT NULL AND aguarda_pix_ate < now() AND (pgto = 'Pago' OR coalesce(sinal, 0) > 0 OR pix_pago_em IS NOT NULL);
 
 -- Choux (nov/2026): massa crua → assadas 90% → reassadas, recheia na hora.
 -- "Vitrine" deixou de existir; "cascas" passou a se chamar "Assadas 90%".

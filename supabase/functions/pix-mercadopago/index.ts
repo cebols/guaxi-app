@@ -231,6 +231,7 @@ async function vencidos(sb: SupabaseClient, req: Request) {
     .lt('aguarda_pix_ate', new Date().toISOString()).neq('pgto', 'Pago').eq('status', 'Pendente').limit(20)
   const feitos: string[] = []
   for (const p of (lista || []) as Pedido[]) {
+    if (Number(p.sinal) > 0) { await sb.from('encomendas').update({ aguarda_pix_ate: null }).eq('id', p.id); continue }   // já pagou parte: nunca cancela sozinho
     if (p.pix_mp_id) {
       let pag = await lerPagamento(p.pix_mp_id)
       if (pag?.status === 'approved' && pag.external_reference === p.id) { await marcarPago(sb, p.id, pag); continue }

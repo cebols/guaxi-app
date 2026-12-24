@@ -2765,7 +2765,8 @@ export async function getPedidosParaAgrupar() {
   if (error) throw error
   return (data || [])
     .filter(r => !FINAIS.includes(r.status))
-    .filter(r => !(r.aguarda_pix_ate && r.pgto !== 'Pago'))   // ainda esperando o Pix: não vai pra rota
+    // ainda dentro das 2h esperando o 1º Pix do cardápio: não vai pra rota (prazo vencido não esconde)
+    .filter(r => !(r.aguarda_pix_ate && r.pgto !== 'Pago' && new Date(r.aguarda_pix_ate).getTime() > Date.now()))
     .map(r => ({
       id: r.id, cliente: r.cliente, contato: r.contato || '', canal: r.canal || '', endereco: r.endereco || '',
       obs: r.obs || '', valor: r.valor || 0, frete: r.frete || 0, status: r.status, pgto: r.pgto,
