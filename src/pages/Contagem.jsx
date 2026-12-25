@@ -338,10 +338,11 @@ function GastosTab() {
                   {itens.map((c, i) => (
                     <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0', borderBottom: i < itens.length - 1 ? '1px solid #222' : 'none' }}>
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.itemNome}</div>
+                        <div style={{ fontWeight: 600, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.itemNome}{c.origem === 'chat' && <i className="cx-chat">chat</i>}</div>
                         <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
                           {fmtQtd(c.quantidade)} {c.unidade}
                           {c.precoUnit > 0 && ` · R$ ${fmt(c.precoUnit)}/${c.unidade || 'un'}`}
+                          {c.fornecedor && ` · ${c.fornecedor}`}
                         </div>
                       </div>
                       <div style={{ textAlign: 'right', flexShrink: 0 }}>
@@ -850,7 +851,7 @@ function SnapshotHistorico({ onRestore }) {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 700, fontSize: 13 }}>{fmtDate(s.createdAt)}</div>
                 <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 1 }}>
-                  {tipoLabel[s.tipo] || s.tipo} · {s.itens.length} item(s)
+                  {tipoLabel[s.tipo] || s.tipo} · {s.itens.length} item(s){s.origem === 'chat' ? ' · contagem pelo chat' : s.origem === 'chat-antes' ? ' · antes da contagem pelo chat' : ''}
                 </div>
               </div>
               <button onClick={e => { e.stopPropagation(); setConfirmId(s.id) }}

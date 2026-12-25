@@ -493,6 +493,23 @@ CREATE TABLE IF NOT EXISTS links_cliente (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS links_cliente_tel ON links_cliente(user_id, tel8);
 
+-- Despesas: tudo que sai do caixa e não é compra de insumo/embalagem cadastrada
+-- (frete pago por fora, gás, luz, equipamento, marketing, taxas…). Tela Caixa.
+-- origem = 'chat' quando o Claude lança pelo chat (print/ditado).
+CREATE TABLE IF NOT EXISTS despesas (
+  id         bigserial primary key,
+  user_id    uuid default auth.uid() references auth.users(id) on delete cascade,
+  data       date not null default current_date,
+  valor      numeric not null check (valor >= 0),
+  categoria  text not null default 'outros',
+  descricao  text not null default '',
+  fornecedor text,
+  pago_com   text,                               -- pix | credito | debito | dinheiro
+  origem     text not null default 'app',        -- app | chat
+  created_at timestamptz default now()
+);
+CREATE INDEX IF NOT EXISTS despesas_data ON despesas(user_id, data);
+
 -- =============================================================================
 -- 3. COLUNAS ADICIONADAS COM O TEMPO (bancos criados antes ficam atualizados)
 -- =============================================================================
@@ -625,6 +642,11 @@ ALTER TABLE encomenda_itens ADD COLUMN IF NOT EXISTS produto_id bigint reference
 ALTER TABLE clientes ADD COLUMN IF NOT EXISTS user_id uuid default auth.uid() references auth.users(id) on delete cascade;
 ALTER TABLE compras  ADD COLUMN IF NOT EXISTS user_id uuid default auth.uid() references auth.users(id) on delete cascade;
 ALTER TABLE vendas   ADD COLUMN IF NOT EXISTS user_id uuid default auth.uid() references auth.users(id) on delete cascade;
+-- compras e contagens lançadas pelo chat (origem 'chat') e de quem comprou
+ALTER TABLE compras            ADD COLUMN IF NOT EXISTS origem     text default 'app';
+ALTER TABLE compras            ADD COLUMN IF NOT EXISTS fornecedor text;
+ALTER TABLE compras            ADD COLUMN IF NOT EXISTS obs        text;
+ALTER TABLE contagem_snapshots ADD COLUMN IF NOT EXISTS origem     text;   -- null = app | chat | chat-antes
 
 -- produção
 ALTER TABLE producoes      ADD COLUMN IF NOT EXISTS checks       jsonb default '[]'::jsonb;
@@ -666,6 +688,7 @@ ALTER TABLE codigos_indicacao      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE indicacoes             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE creditos               ENABLE ROW LEVEL SECURITY;
 ALTER TABLE perdas                 ENABLE ROW LEVEL SECURITY;
+ALTER TABLE despesas               ENABLE ROW LEVEL SECURITY;
 ALTER TABLE visitas                ENABLE ROW LEVEL SECURITY;
 ALTER TABLE links_cliente          ENABLE ROW LEVEL SECURITY;
 ALTER TABLE encomendas             ENABLE ROW LEVEL SECURITY;
@@ -732,6 +755,8 @@ DROP POLICY IF EXISTS "own_data" ON indicacoes;
 CREATE POLICY "own_data" ON indicacoes FOR ALL USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
 DROP POLICY IF EXISTS "own_data" ON creditos;
 CREATE POLICY "own_data" ON creditos FOR ALL USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+DROP POLICY IF EXISTS "own_data" ON despesas;
+CREATE POLICY "own_data" ON despesas FOR ALL USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
 DROP POLICY IF EXISTS "own_data" ON perdas;
 CREATE POLICY "own_data" ON perdas FOR ALL USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
 DROP POLICY IF EXISTS "own_data" ON visitas;
@@ -1398,6 +1423,105 @@ BEGIN
   EXCEPTION WHEN others THEN NULL;
   END;
 END $$;
+
+-- ── Lançamentos pelo chat ─────────────────────────────────────────────────────
+-- O Claude grava compras e contagens ditadas/por print via Management API (postgres).
+-- Fazem o mesmo que as telas do app (Estoque › Compras / Contagem). Ninguém do app
+-- chama (REVOKE abaixo): recebem o user_id direto.
+
+-- Compra de insumo/embalagem cadastrado: registra em compras, soma no estoque (e nos
+-- derivados, ex. ovo → clara/gema) e, se p_preco, vira o preço atual do item
+-- (custo_unit + custo da embalagem, histórico semanal). p_qtd na unidade do item
+-- (g, ml ou un); p_total = quanto pagou.
+CREATE OR REPLACE FUNCTION chat_compra(p_user uuid, p_tipo text, p_item_id bigint, p_qtd numeric, p_total numeric,
+  p_data date DEFAULT NULL, p_preco boolean DEFAULT true, p_fornecedor text DEFAULT NULL, p_obs text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SET search_path = public AS $$
+DECLARE
+  i insumos%ROWTYPE; e embalagens%ROWTYPE;
+  v_unit numeric; v_cu numeric; v_id uuid; v_deriv int := 0;
+  v_data date := coalesce(p_data, (now() AT TIME ZONE 'America/Sao_Paulo')::date);
+BEGIN
+  IF p_user IS NULL THEN RAISE EXCEPTION 'p_user obrigatório'; END IF;
+  IF p_qtd IS NULL OR p_qtd <= 0 THEN RAISE EXCEPTION 'quantidade tem que ser maior que zero'; END IF;
+  p_total := coalesce(p_total, 0);
+  v_unit := p_total / p_qtd;
+  IF p_tipo = 'insumo' THEN
+    SELECT * INTO i FROM insumos WHERE id = p_item_id AND user_id = p_user;
+    IF NOT FOUND THEN RAISE EXCEPTION 'insumo % não encontrado', p_item_id; END IF;
+    INSERT INTO compras (tipo, item_id, item_nome, unidade, quantidade, preco_unit, total, data, user_id, origem, fornecedor, obs)
+    VALUES ('insumo', i.id::text, i.nome, coalesce(i.unidade, ''), p_qtd, v_unit, p_total, v_data, p_user, 'chat', nullif(p_fornecedor, ''), nullif(p_obs, ''))
+    RETURNING id INTO v_id;
+    UPDATE insumos SET estoque_atual = coalesce(estoque_atual, 0) + p_qtd WHERE id = i.id;
+    UPDATE insumos d SET estoque_atual = coalesce(d.estoque_atual, 0)
+        + (CASE WHEN i.unidade = 'un' THEN p_qtd * coalesce(i.peso_un, 1) ELSE p_qtd END) * d.parent_fator
+     WHERE d.parent_insumo_id = i.id AND d.parent_fator > 0 AND d.user_id = p_user;
+    GET DIAGNOSTICS v_deriv = ROW_COUNT;
+    IF p_preco AND p_total > 0 THEN
+      -- igual ao app: insumo em "un" com peso por unidade guarda o custo por grama
+      v_cu := CASE WHEN i.unidade = 'un' AND i.peso_un > 0 THEN v_unit / i.peso_un ELSE v_unit END;
+      UPDATE insumos SET custo_unit = v_cu,
+             peso_emb  = CASE WHEN coalesce(peso_emb, 0) > 0 THEN peso_emb ELSE p_qtd END,
+             custo_emb = round(v_unit * CASE WHEN coalesce(peso_emb, 0) > 0 THEN peso_emb ELSE p_qtd END, 2)
+       WHERE id = i.id;
+      UPDATE insumos SET custo_unit = v_cu WHERE parent_insumo_id = i.id AND user_id = p_user;
+      INSERT INTO insumo_cost_history (user_id, insumo_id, week, custo_unit)
+      VALUES (p_user, i.id, v_data - extract(dow FROM v_data)::int, v_cu)
+      ON CONFLICT (user_id, insumo_id, week) DO UPDATE SET custo_unit = excluded.custo_unit;
+    END IF;
+    RETURN jsonb_build_object('compra', v_id, 'item', i.nome, 'unidade', i.unidade,
+      'estoque_antes', i.estoque_atual, 'estoque_agora', coalesce(i.estoque_atual, 0) + p_qtd,
+      'custo_antes', i.custo_unit, 'custo_agora', coalesce(v_cu, i.custo_unit), 'derivados', v_deriv);
+  ELSIF p_tipo = 'embalagem' THEN
+    SELECT * INTO e FROM embalagens WHERE id = p_item_id AND user_id = p_user;
+    IF NOT FOUND THEN RAISE EXCEPTION 'embalagem % não encontrada', p_item_id; END IF;
+    INSERT INTO compras (tipo, item_id, item_nome, unidade, quantidade, preco_unit, total, data, user_id, origem, fornecedor, obs)
+    VALUES ('embalagem', e.id::text, e.nome, 'un', p_qtd, v_unit, p_total, v_data, p_user, 'chat', nullif(p_fornecedor, ''), nullif(p_obs, ''))
+    RETURNING id INTO v_id;
+    UPDATE embalagens SET estoque_atual = coalesce(estoque_atual, 0) + p_qtd WHERE id = e.id;
+    IF p_preco AND p_total > 0 THEN
+      UPDATE embalagens SET custo_unit = v_unit,
+             qtd_compra   = CASE WHEN coalesce(qtd_compra, 0) > 0 THEN qtd_compra ELSE p_qtd END,
+             custo_compra = round(v_unit * CASE WHEN coalesce(qtd_compra, 0) > 0 THEN qtd_compra ELSE p_qtd END, 2)
+       WHERE id = e.id;
+    END IF;
+    RETURN jsonb_build_object('compra', v_id, 'item', e.nome, 'unidade', 'un',
+      'estoque_antes', e.estoque_atual, 'estoque_agora', coalesce(e.estoque_atual, 0) + p_qtd,
+      'custo_antes', e.custo_unit, 'custo_agora', CASE WHEN p_preco AND p_total > 0 THEN v_unit ELSE e.custo_unit END);
+  END IF;
+  RAISE EXCEPTION 'p_tipo tem que ser insumo ou embalagem';
+END $$;
+
+-- Contagem ditada: p_itens = [{"id": 12, "qtd": 850}, …] (na unidade do item).
+-- p_tipo: insumos | embalagens | receitas (preparos). Doces prontos ficam na Prontidão
+-- (estoque por etapa). Só mexe nos itens listados e guarda dois pontos de
+-- restauração (Estoque › Histórico): antes e depois.
+CREATE OR REPLACE FUNCTION chat_contagem(p_user uuid, p_tipo text, p_itens jsonb)
+RETURNS jsonb LANGUAGE plpgsql SET search_path = public AS $$
+DECLARE v_antes jsonb; v_n int; v_mudou jsonb; v_un text;
+BEGIN
+  IF p_user IS NULL THEN RAISE EXCEPTION 'p_user obrigatório'; END IF;
+  IF p_tipo NOT IN ('insumos', 'embalagens', 'receitas') THEN RAISE EXCEPTION 'p_tipo: insumos | embalagens | receitas'; END IF;
+  IF jsonb_typeof(p_itens) <> 'array' OR jsonb_array_length(p_itens) = 0 THEN RAISE EXCEPTION 'p_itens vazio'; END IF;
+  v_un := CASE p_tipo WHEN 'insumos' THEN 'coalesce(t.unidade, '''')' WHEN 'receitas' THEN 'coalesce(t.unidade_gera, '''')' ELSE '''un''' END;
+  EXECUTE format('SELECT coalesce(jsonb_agg(jsonb_build_object(''id'', t.id, ''nome'', t.nome, ''quantidade'', t.estoque_atual, ''unidade'', %s) ORDER BY t.nome), ''[]'') FROM %I t WHERE t.user_id = $1', v_un, p_tipo)
+    INTO v_antes USING p_user;
+  EXECUTE format('WITH n AS (SELECT (x->>''id'')::bigint id, (x->>''qtd'')::numeric qtd FROM jsonb_array_elements($2) x),
+    up AS (UPDATE %I t SET estoque_atual = n.qtd FROM n WHERE t.id = n.id AND t.user_id = $1 RETURNING t.id, t.nome, n.qtd)
+    SELECT count(*)::int, coalesce(jsonb_agg(jsonb_build_object(''id'', id, ''nome'', nome, ''qtd'', qtd)), ''[]'') FROM up', p_tipo)
+    INTO v_n, v_mudou USING p_user, p_itens;
+  IF v_n <> jsonb_array_length(p_itens) THEN
+    RAISE EXCEPTION 'só % de % itens existem em % desse usuário', v_n, jsonb_array_length(p_itens), p_tipo;
+  END IF;
+  INSERT INTO contagem_snapshots (user_id, tipo, itens, origem, created_at)
+  VALUES (p_user, p_tipo, v_antes, 'chat-antes', now() - interval '1 second');
+  INSERT INTO contagem_snapshots (user_id, tipo, itens, origem)
+  SELECT p_user, p_tipo, coalesce(jsonb_agg(CASE WHEN m.q IS NOT NULL THEN a || jsonb_build_object('quantidade', m.q) ELSE a END), '[]'), 'chat'
+    FROM jsonb_array_elements(v_antes) a
+    LEFT JOIN LATERAL (SELECT x->'qtd' q FROM jsonb_array_elements(v_mudou) x WHERE (x->>'id')::bigint = (a->>'id')::bigint) m ON true;
+  RETURN jsonb_build_object('atualizados', v_n, 'itens', v_mudou);
+END $$;
+REVOKE ALL ON FUNCTION chat_compra(uuid, text, bigint, numeric, numeric, date, boolean, text, text) FROM public, anon, authenticated;
+REVOKE ALL ON FUNCTION chat_contagem(uuid, text, jsonb) FROM public, anon, authenticated;
 
 -- Quem pode chamar o quê. Funções SECURITY DEFINER passam por cima das regras de
 -- acesso, então visitante (sem login) só chama as do cardápio online.

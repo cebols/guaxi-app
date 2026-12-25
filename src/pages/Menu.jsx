@@ -61,6 +61,10 @@ const SECTIONS = [
     title: 'Financeiro',
     items: [
       {
+        label: 'Caixa e despesas', path: '/caixa',
+        icon: <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="1.5" y="4" width="15" height="10.5" rx="2" stroke="currentColor" strokeWidth="1.4"/><path d="M1.5 7.5h15M4.5 11.5h3" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>,
+      },
+      {
         label: 'Financeiro do mês', path: '/configuracoes',
         icon: <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M9 2v14M5 5h6a2 2 0 010 4H6a2 2 0 000 4h7" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/></svg>,
       },

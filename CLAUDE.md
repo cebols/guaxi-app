@@ -35,3 +35,13 @@ Token: usuário pede no início da sessão ou está no histórico da thread.
 - Se foi modificado por Edit/Write → estado já está no contexto, não re-ler.
 - Só ler quando genuinamente não está no contexto ou precisa de seção ainda não vista.
 - Respostas curtas. Sem overexplain. Caveman language.
+
+## Lançar pelo chat (compras, gastos, contagem)
+Usuário manda print/ditado → Claude grava via Management API (SQL acima). user_id `62d922d0-b6cc-403f-9c0d-e2f7887c1404`. Data = hoje BRT se não disser.
+- Sempre: achar os itens (`select id,nome,unidade,peso_emb,custo_emb,custo_unit,estoque_atual from insumos where user_id=… and nome ilike '%x%'`), montar tabela do que vai gravar, **confirmar com o usuário antes de gravar**. Depois mostrar resultado (estoque antes→depois, custo antes→depois).
+- Quantidade na unidade do item: `g`/`ml` (2 kg → 2000), `un` (ovos → unidades). Item não cadastrado: perguntar se cadastra (insert em insumos/embalagens) ou lança como despesa `ingredientes`/`embalagens`.
+- **Compra** de insumo/embalagem cadastrado: `select chat_compra(uid, 'insumo'|'embalagem', item_id, qtd, total_pago, data, atualiza_preco, fornecedor, obs)` — registra em compras (origem chat), soma estoque (+ derivados), atualiza preço e histórico. `atualiza_preco=false` se preço for promoção/atípico.
+- **Gasto** (frete por fora, gás, Uber, equipamento…): `insert into despesas (user_id, data, valor, categoria, descricao, fornecedor, pago_com, origem) values (…, 'chat')`. Categorias em `src/lib/despesas.js` (frete, transporte, ingredientes, embalagens, gas, contas, aluguel, equipamento, utensilios, manutencao, marketing, taxas, impostos, outros). pago_com: pix|credito|debito|dinheiro. Fretes Lalamove despachados pelo app já entram sozinhos (envios) — não lançar de novo.
+- **Contagem**: `select chat_contagem(uid, 'insumos'|'embalagens'|'receitas', '[{"id":3,"qtd":5000}]')` — só os itens ditos; salva ponto de restauração antes/depois (Estoque › Histórico). Doces prontos = Prontidão (lotes por etapa), não aqui.
+- **Perda**: `insert into perdas (user_id, produto_id, produto_nome, qtd, custo_unit, motivo, momento, obs)`.
+- Tudo aparece na tela Caixa (`/caixa`) com etiqueta "chat". Errou: apagar a linha (compra não desfaz estoque/preço sozinha — corrigir à mão).

@@ -345,7 +345,7 @@ export async function saveContagemSnapshot(tipo, itens) {
 export async function getContagemSnapshots() {
   try {
     const { data, error } = await supabase.from('contagem_snapshots')
-      .select('id, created_at, tipo, itens')
+      .select('*')
       .order('created_at', { ascending: false })
       .limit(20)
     if (error) throw error
@@ -353,6 +353,7 @@ export async function getContagemSnapshots() {
       id: r.id,
       createdAt: r.created_at,
       tipo: r.tipo,
+      origem: r.origem || null,
       itens: r.itens || [],
     }))
   } catch (e) {
@@ -396,11 +397,44 @@ export async function getCompras() {
     total: r.total,
     data: r.data,
     createdAt: r.created_at,
+    origem: r.origem || 'app',
+    fornecedor: r.fornecedor || '',
+    obs: r.obs || '',
   }))
 }
 
 export async function deleteCompra(id) {
   const { error } = await supabase.from('compras').delete().eq('id', id)
+  if (error) throw error
+}
+
+// ── Despesas (tela Caixa) ─────────────────────────────────────
+export async function getDespesas() {
+  const { data, error } = await supabase.from('despesas').select('*')
+    .order('data', { ascending: false }).order('created_at', { ascending: false })
+  if (error) {
+    if (error.code === '42P01' || error.message?.includes('despesas')) return []
+    throw error
+  }
+  return (data || []).map(r => ({
+    id: r.id, data: r.data, valor: Number(r.valor) || 0, categoria: r.categoria || 'outros',
+    descricao: r.descricao || '', fornecedor: r.fornecedor || '', pagoCom: r.pago_com || null,
+    origem: r.origem || 'app', createdAt: r.created_at,
+  }))
+}
+
+export async function salvarDespesa(d) {
+  const row = {
+    data: d.data, valor: Number(d.valor) || 0, categoria: d.categoria || 'outros',
+    descricao: (d.descricao || '').trim(), fornecedor: (d.fornecedor || '').trim() || null, pago_com: d.pagoCom || null,
+  }
+  const q = d.id ? supabase.from('despesas').update(row).eq('id', d.id) : supabase.from('despesas').insert(row)
+  const { error } = await q
+  if (error) throw error
+}
+
+export async function apagarDespesa(id) {
+  const { error } = await supabase.from('despesas').delete().eq('id', id)
   if (error) throw error
 }
 
@@ -2784,7 +2818,7 @@ export async function getEnvios() {
   if (error) throw error
   return (data || []).map(e => ({
     id: e.id, dataEntrega: e.data_entrega, periodo: e.periodo || null, veiculo: e.veiculo, status: e.status,
-    orderId: e.order_id, shareLink: e.share_link, precoTotal: e.price_total || 0, gorjeta: Number(e.gorjeta) || 0,
+    orderId: e.order_id, shareLink: e.share_link, precoTotal: e.price_total || 0, gorjeta: Number(e.gorjeta) || 0, sandbox: !!e.sandbox,
     driverNome: e.driver_nome, driverPhone: e.driver_phone, driverPlate: e.driver_plate,
     pedidos: (e.encomendas || []).map(p => ({
       id: p.id, cliente: p.cliente, contato: p.contato || '', canal: p.canal || '', endereco: p.endereco || '',

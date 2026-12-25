@@ -19,6 +19,7 @@ const Configuracoes = lazy(() => import('./pages/Configuracoes'))
 const Perfil        = lazy(() => import('./pages/Perfil'))
 const Produtos     = lazy(() => import('./pages/Produtos'))
 const Vendas       = lazy(() => import('./pages/Vendas'))
+const Caixa        = lazy(() => import('./pages/Caixa'))
 const MiseEnPlace       = lazy(() => import('./pages/MiseEnPlace'))
 const ProducaoTodo      = lazy(() => import('./pages/ProducaoTodo'))
 const ProducaoHistorico = lazy(() => import('./pages/ProducaoHistorico'))
@@ -42,6 +43,7 @@ const NAV_BOTTOM = [
   { path: '/envios',  label: 'Envios',   icon: EnviosIcon },
   { path: '/fichas',  label: 'Receitas', icon: FichasIcon },
   { path: '/vendas',  label: 'Vendas',   icon: VendasIcon },
+  { path: '/caixa',   label: 'Caixa',    icon: CaixaIcon },
 ]
 
 const MENU_GROUPS = [
@@ -154,6 +156,7 @@ function CreateSheet({ onClose, navigate }) {
   const items = [
     { icon: '📋', label: 'Pedido',   desc: 'Nova encomenda',          path: '/pedidos',    state: { openNew: true } },
     { icon: '💰', label: 'Venda',    desc: 'Registrar venda avulsa',  path: '/vendas',     state: { openLancamento: true } },
+    { icon: '🧾', label: 'Despesa',  desc: 'Gasto: frete, gás, equipamento…', path: '/caixa', state: { openNew: true } },
     { icon: '📄', label: 'Receita',  desc: 'Nova receita ou subreceita', path: '/fichas/nova' },
     { icon: '📦', label: 'Produto',  desc: 'Receita + embalagem → preço', path: '/produtos', state: { openNew: true } },
     { icon: '🧂', label: 'Insumo',   desc: 'Ingrediente ou embalagem', path: '/cadastros', state: { openNew: true } },
@@ -323,6 +326,7 @@ export default function App() {
             <Route path="/cadastros"           element={<Cadastros />} />
             <Route path="/produtos"            element={<Produtos />} />
             <Route path="/vendas"              element={<Vendas />} />
+            <Route path="/caixa"               element={<Caixa />} />
             <Route path="/mise-en-place"           element={<MiseEnPlace />} />
             <Route path="/mise-en-place/historico" element={<ProducaoHistorico />} />
             <Route path="/producao/:id"            element={<ProducaoTodo />} />
@@ -432,6 +436,12 @@ function VendasIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
     <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/>
     <polyline points="17 6 23 6 23 12"/>
+  </svg>
+}
+function CaixaIcon() {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="2" y="6" width="20" height="13" rx="2"/>
+    <path d="M2 10h20M6 15h4"/>
   </svg>
 }
 function ProdutosIcon() {
