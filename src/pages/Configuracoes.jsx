@@ -82,7 +82,7 @@ export default function Configuracoes() {
         {aba === 'custos' && <AbaCustos cfg={cfg} setCfg={setCfg} embalagens={embalagens || []} fin={fin} show={show} />}
         {aba === 'entrega' && <AbaEntrega show={show} />}
         {aba === 'festas' && <FestasConfig show={show} />}
-        {aba === 'conta' && <ContaLoja show={show} />}
+        {aba === 'conta' && <><TelaAparelho /><ContaLoja show={show} /></>}
       </div>
       {toast && <div className="toast">{toast}</div>}
     </>
@@ -450,6 +450,34 @@ async function geocodeCep(cep) {
     if (nd?.[0]) return { lat: parseFloat(nd[0].lat), lng: parseFloat(nd[0].lon) }
   } catch { /* sem rede */ }
   return null
+}
+
+// Tela deste aparelho (salva só nele): tablet pequeno pode usar o layout de tablet
+function TelaAparelho() {
+  const ler = () => { try { return localStorage.getItem('guaxi_tela') || 'auto' } catch { return 'auto' } }
+  const [modo, setModo] = useState(ler)
+  const escolher = (m) => {
+    try { localStorage.setItem('guaxi_tela', m) } catch { /* sem storage */ }
+    setModo(m)
+    if (window.__guaxiTela) window.__guaxiTela(); else window.location.reload()
+  }
+  const opcoes = [
+    { v: 'auto', l: 'Automático', d: 'Tablet pequeno já abre como tablet' },
+    { v: 'normal', l: 'Normal', d: 'Tamanho padrão do aparelho' },
+    { v: 'tablet', l: 'Tablet', d: 'Mais coisas na tela (letras menores)' },
+    { v: 'grande', l: 'Tela cheia', d: 'Ainda mais coisas, letras bem menores' },
+  ]
+  return (
+    <section className="cf-card" aria-label="Tela deste aparelho">
+      <div className="cf-topo"><h2>Tela deste aparelho</h2></div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {opcoes.map(o => (
+          <button key={o.v} className={`pc-chip${modo === o.v ? ' on' : ''}`} onClick={() => escolher(o.v)} aria-pressed={modo === o.v}>{o.l}</button>
+        ))}
+      </div>
+      <div className="cf-dim">{opcoes.find(o => o.v === modo)?.d}. Vale só neste aparelho ({window.screen.width}×{window.screen.height}).</div>
+    </section>
+  )
 }
 
 // Margem padrão por tipo de produto (ex.: Tarte 88%) — salva na hora
