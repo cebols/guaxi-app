@@ -464,8 +464,8 @@ function TelaAparelho() {
   const opcoes = [
     { v: 'auto', l: 'Automático', d: 'Tablet pequeno já abre como tablet' },
     { v: 'normal', l: 'Normal', d: 'Tamanho padrão do aparelho' },
-    { v: 'tablet', l: 'Tablet', d: 'Mais coisas na tela (letras menores)' },
-    { v: 'grande', l: 'Tela cheia', d: 'Ainda mais coisas, letras bem menores' },
+    { v: 'tablet', l: 'Tablet', d: 'Layout de tablet, letras quase do tamanho normal' },
+    { v: 'grande', l: 'Mais coisas', d: 'Mais coisas na tela, letras menores' },
   ]
   return (
     <section className="cf-card" aria-label="Tela deste aparelho">

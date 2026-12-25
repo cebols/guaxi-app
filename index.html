@@ -17,7 +17,7 @@
           var sw = screen.width, sh = screen.height
           var curto = Math.min(sw, sh), longo = Math.max(sw, sh)
           var tablet = curto >= 560 && curto < 760 && longo >= 880 && ('ontouchstart' in window || navigator.maxTouchPoints > 0)
-          var alvo = modo === 'tablet' ? 820 : modo === 'grande' ? 1000 : (modo === 'auto' && tablet ? 820 : 0)
+          var alvo = modo === 'tablet' ? 680 : modo === 'grande' ? 820 : (modo === 'auto' && tablet ? 680 : 0)
           var atual = Math.min(window.screen.width, window.outerWidth || window.screen.width)
           meta.setAttribute('content', alvo && atual < alvo ? 'width=' + alvo : 'width=device-width, initial-scale=1.0')
         }
